@@ -318,6 +318,75 @@
         .pm-step .d { color: #64748b; }
         @media (min-width: 640px) { .pm-grid { grid-template-columns: 1fr 1fr; } }
         @media (min-width: 768px) { .pm-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+        .pm-stamp-layer {
+            position: absolute;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: 100%;
+            max-width: 42rem;
+            z-index: 5;
+            display: grid;
+            place-items: center;
+            overflow: hidden;
+            background: rgba(255, 255, 255, .78);
+            backdrop-filter: blur(4px);
+            perspective: 900px;
+        }
+        .pm-stamp-wrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px; }
+        .pm-stamp-disc { position: relative; width: min(212px, 62vw); aspect-ratio: 1; display: grid; place-items: center; }
+        .pm-stamp {
+            position: absolute;
+            inset: 0;
+            border: 6px double #059669;
+            border-radius: 50%;
+            background: radial-gradient(circle at 50% 35%, #f0fdf4, #d1fae5);
+            color: #047857;
+            display: grid;
+            place-items: center;
+            text-align: center;
+            box-shadow: 0 22px 45px -18px rgba(5, 150, 105, .65), inset 0 0 0 8px rgba(5, 150, 105, .08);
+            transform-origin: 50% 18%;
+            animation: pm-stamp-down .62s cubic-bezier(.2, .9, .25, 1.2) both;
+        }
+        .pm-stamp-ring { position: absolute; inset: 18px; border: 1px solid rgba(5, 150, 105, .35); border-radius: 50%; }
+        .pm-stamp .s1 { font-size: clamp(30px, 10vw, 42px); font-weight: 900; letter-spacing: .05em; line-height: 1; }
+        .pm-stamp .s2 { margin-top: 7px; font-size: 11px; font-weight: 900; letter-spacing: .3em; color: #059669; }
+        .pm-stamp .s3 { margin-top: 9px; font-size: 10px; font-weight: 700; letter-spacing: .12em; color: #64748b; }
+        .pm-stamp-ripple { position: absolute; inset: 0; border: 2px solid rgba(5, 150, 105, .5); border-radius: 50%; animation: pm-stamp-ripple .9s .34s ease-out both; }
+        .pm-stamp-caption {
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: #ecfdf5;
+            color: #065f46;
+            font-size: 11.5px;
+            font-weight: 800;
+            letter-spacing: .04em;
+            animation: pm-stamp-caption .4s .7s both;
+        }
+        .pm-panel.impact { animation: pm-stamp-impact .34s .34s ease; }
+        @keyframes pm-stamp-down {
+            0% { opacity: 0; transform: translateY(-96px) rotateX(-95deg) scale(1.55); }
+            58% { opacity: 1; transform: translateY(0) rotateX(12deg) scale(1.03); }
+            76% { transform: translateY(0) rotateX(-5deg) scale(.975); }
+            100% { opacity: 1; transform: translateY(0) rotateX(0) scale(1); }
+        }
+        @keyframes pm-stamp-ripple {
+            0% { transform: scale(.9); opacity: .85; }
+            100% { transform: scale(2.15); opacity: 0; }
+        }
+        @keyframes pm-stamp-impact {
+            0%, 100% { transform: scale(1); }
+            40% { transform: scale(.994) translateY(1px); }
+            72% { transform: scale(1.002); }
+        }
+        @keyframes pm-stamp-caption {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: none; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .pm-panel.impact, .pm-stamp, .pm-stamp-ripple, .pm-stamp-caption { animation: none; }
+        }
         .ba-repair-filters { display: grid; gap: .5rem; }
         .ba-repair-head { display: flex; flex-direction: column; gap: .75rem; }
         .ba-repair-grid { display: grid; gap: 1rem; }
@@ -3458,7 +3527,7 @@
 
         <!-- ============ MODAL: PERIKSA PEMBAYARAN ============ -->
         <div v-if="periksa.open && periksa.item" class="pm-scrim" @click.self="closePeriksa">
-            <aside class="pm-panel" role="dialog" aria-modal="true" aria-labelledby="periksaTitle">
+            <aside class="pm-panel" :class="{ impact: periksa.stamp }" role="dialog" aria-modal="true" aria-labelledby="periksaTitle">
                 <div class="pm-head">
                     <div class="min-w-0">
                         <div class="pm-eyebrow">Periksa Pembayaran</div>
@@ -3566,6 +3635,22 @@
                     </section>
                 </div>
             </aside>
+            <div v-if="periksa.stamp" class="pm-stamp-layer" aria-hidden="true">
+                <div class="pm-stamp-wrap">
+                    <div class="pm-stamp-disc">
+                        <span class="pm-stamp-ripple"></span>
+                        <div class="pm-stamp">
+                            <span class="pm-stamp-ring"></span>
+                            <div>
+                                <div class="s1">VALID</div>
+                                <div class="s2">PEMBAYARAN</div>
+                                <div class="s3">{{ formatTanggal(bayarToday()) }}</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="pm-stamp-caption">Terverifikasi oleh Admin</div>
+                </div>
+            </div>
         </div>
 
         <!-- ============ MOBILE BOTTOM NAV ============ -->
@@ -3976,6 +4061,8 @@
                     periksa: {
                         open: false,
                         saving: false,
+                        stamp: false,
+                        animating: false,
                         item: null,
                         form: { nominal: '', tanggal: '', metode: '', kesesuaian: 'pas', catatan: '' }
                     },
@@ -4836,6 +4923,9 @@
                     const p = (n) => String(n).padStart(2, '0');
                     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
                 },
+                prefersReducedMotion() {
+                    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+                },
                 hitungKesesuaian(nominal, tagihan) {
                     const n = Number(nominal) || 0;
                     const t = Number(tagihan) || 0;
@@ -4903,6 +4993,8 @@
                     const nominal = it.statusPembayaran === 'valid' ? it.nominal : (it.nominal || it.biaya);
                     this.periksa.open = true;
                     this.periksa.saving = false;
+                    this.periksa.stamp = false;
+                    this.periksa.animating = false;
                     this.periksa.item = it;
                     this.periksa.form = {
                         nominal: nominal ? String(nominal) : '',
@@ -4913,8 +5005,11 @@
                     };
                 },
                 closePeriksa() {
+                    if (this.periksa.animating) return;
                     this.periksa.open = false;
                     this.periksa.saving = false;
+                    this.periksa.stamp = false;
+                    this.periksa.animating = false;
                     this.periksa.item = null;
                 },
                 async submitValid() {
@@ -4962,6 +5057,16 @@
                             return;
                         }
                         this.notify(res.message || 'Pembayaran divalidasi.', !res.notification || res.notification.ok);
+                        if (this.periksa.open && this.periksa.item === it && !this.prefersReducedMotion()) {
+                            this.periksa.animating = true;
+                            this.periksa.stamp = true;
+                            try {
+                                await new Promise(resolve => setTimeout(resolve, 1150));
+                            } finally {
+                                this.periksa.stamp = false;
+                                this.periksa.animating = false;
+                            }
+                        }
                         this.closePeriksa();
                         await this.loadPengajuan();
                         await this.loadStats();

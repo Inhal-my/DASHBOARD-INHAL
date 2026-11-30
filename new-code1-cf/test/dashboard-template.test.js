@@ -757,6 +757,26 @@ describe('dashboard periksa pembayaran', () => {
       expect(selectors.has(sel)).toBe(true);
     }
   });
+
+  it('menampilkan stempel Valid 3D hanya setelah validasi berhasil', async () => {
+    const html = await loadDashboardHtml();
+    expect(html).toContain('class="pm-panel" :class="{ impact: periksa.stamp }"');
+    expect(html).toContain('v-if="periksa.stamp" class="pm-stamp-layer"');
+    expect(html).toContain('class="pm-stamp-caption">Terverifikasi oleh Admin');
+    expect(html).toContain('{{ formatTanggal(bayarToday()) }}');
+    expect(html).toContain('stamp: false,');
+    expect(html).toContain('animating: false,');
+    expect(html).toContain('if (this.periksa.animating) return;');
+    expect(html).toContain('this.periksa.animating = true;');
+    expect(html).toContain('this.prefersReducedMotion()');
+    expect(html).toContain('setTimeout(resolve, 1150)');
+    const selectors = cssSelectors(html);
+    for (const sel of ['.pm-stamp-layer', '.pm-stamp', '.pm-stamp-ripple', '.pm-stamp-caption', '.pm-panel.impact']) {
+      expect(selectors.has(sel)).toBe(true);
+    }
+    expect(html).toContain('@keyframes pm-stamp-down');
+    expect(html).toContain('@media (prefers-reduced-motion: reduce)');
+  });
 });
 
 describe('dashboard edit jadwal/BA', () => {
