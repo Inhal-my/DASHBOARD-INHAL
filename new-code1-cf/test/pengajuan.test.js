@@ -60,6 +60,20 @@ describe('POST /api/pengajuan', () => {
     expect(h.catatan).toBe('Pengajuan dibuat.');
   });
 
+  it('mengganti nama placeholder dengan nama master mahasiswa', async () => {
+    const res = await post({ ...validBody, namaLengkap: 'Mahasiswa' });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const p = await env.DB.prepare('SELECT nama_lengkap FROM pengajuan WHERE id_pengajuan = ?1').bind(body.idPengajuan).first();
+    expect(p.nama_lengkap).toBe('Aisyah Putri');
+  });
+
+  it('menolak nama placeholder tanpa data master', async () => {
+    const res = await post({ ...validBody, npm: '9999999999', namaLengkap: 'Mahasiswa' });
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toMatch(/Nama lengkap tidak valid/);
+  });
+
   it('rejects an identical duplicate', async () => {
     await post(validBody);
     const res = await post(validBody);

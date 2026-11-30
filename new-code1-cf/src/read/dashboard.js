@@ -1,5 +1,7 @@
 import { requireAdmin } from '../session.js';
 import { getAccSettings } from '../settings.js';
+import { getStudentNameByNpm } from '../repo.js';
+import { isPlaceholderName } from '../lib.js';
 import { toClientRow, toClientRows } from './columns.js';
 import { saveDriveFile } from '../drive.js';
 import {
@@ -35,6 +37,28 @@ function buildPengajuanClientRows(rows, biayaMap, overrideMap, detailsById) {
     copy['Email Final Diizinkan'] = paymentGatePassed(r);
     return copy;
   });
+}
+
+function npmKeyOf(value) {
+  return String(value == null ? '' : value).replace(/[^0-9]/g, '');
+}
+
+async function loadMasterNameMap(db) {
+  const rows = (await db.prepare('SELECT npm, nama_lengkap FROM mahasiswa').all()).results || [];
+  const map = new Map();
+  for (const row of rows) {
+    const key = npmKeyOf(row.npm);
+    const nama = String(row.nama_lengkap || '').trim();
+    if (key && !isPlaceholderName(nama) && !map.has(key)) map.set(key, nama);
+  }
+  return map;
+}
+
+function withMasterName(row, masterNames) {
+  const key = npmKeyOf(row.npm);
+  const master = key ? masterNames.get(key) : '';
+  if (!master || String(row.nama_lengkap || '').trim() === master) return row;
+  return Object.assign({}, row, { nama_lengkap: master });
 }
 
 export async function getDashboardStats(db, ctx) {
@@ -91,7 +115,9 @@ async function computeDashboardStats(db) {
 
 export async function getDashboardBootstrap(db, ctx) {
   await requireAdmin(db, ctx.token, ctx.session);
-  const pengajuan = (await db.prepare('SELECT * FROM pengajuan').all()).results || [];
+  const masterNames = await loadMasterNameMap(db);
+  const pengajuan = ((await db.prepare('SELECT * FROM pengajuan').all()).results || [])
+    .map((r) => withMasterName(r, masterNames));
   const details = (await db.prepare('SELECT * FROM detail_kegiatan').all()).results || [];
   const ba = (await db.prepare("SELECT * FROM berita_acara WHERE COALESCE(archived_at, '') = ''").all()).results || [];
   const biayaMap = await getBiayaMap(db);
@@ -167,7 +193,9 @@ export async function getPengajuanList(db, filters, ctx) {
   const fJenis = String(filters.jenis || '').trim();
   const fBlok = String(filters.blok || '').trim();
   const q = norm(filters.search || '');
-  let rows = (await db.prepare('SELECT * FROM pengajuan').all()).results || [];
+  const masterNames = await loadMasterNameMap(db);
+  let rows = ((await db.prepare('SELECT * FROM pengajuan').all()).results || [])
+    .map((r) => withMasterName(r, masterNames));
   const client = rows.map((r) => ({ raw: r, row: toClientRow('pengajuan', r) }));
   let selected = client;
   if (fStatus) selected = selected.filter((r) => String(r.row.Status || '').trim() === fStatus);
@@ -251,7 +279,9 @@ export async function getPengajuanWithDetails(db, idPengajuan, ctx) {
   await requireAdmin(db, ctx.token, ctx.session);
   const p = await db.prepare('SELECT * FROM pengajuan WHERE id_pengajuan = ?1').bind(String(idPengajuan || '').trim()).first();
   if (!p) return null;
-  const copy = toClientRow('pengajuan', p);
+  const masterName = await getStudentNameByNpm(db, p.npm);
+  const source = isPlaceholderName(masterName) ? p : Object.assign({}, p, { nama_lengkap: String(masterName).trim() });
+  const copy = toClientRow('pengajuan', source);
   if (String(copy.Status || '').trim() !== 'ACC') copy['Link Final'] = '';
   const details = (await db.prepare('SELECT * FROM detail_kegiatan WHERE id_pengajuan = ?1').bind(String(idPengajuan || '').trim()).all()).results || [];
   copy.details = toClientRows('detail_kegiatan', details);
@@ -273,12 +303,13 @@ export async function getBagianAggregation(db, ctx) {
   const sesiMap = await loadBaSesiMap(db);
   const dosenMap = await loadBaDosenMap(db);
   const jadwalDosenMap = await loadJadwalDosenMap(db);
-  const pengajuan = await all('pengajuan');
+  const pengajuan = (await all('pengajuan'));
   const details = await all('detail_kegiatan');
   const labs = await getMasterOptions(db, 'Lab');
+  const masterNames = await loadMasterNameMap(db);
 
   const pMap = {};
-  for (const p of pengajuan) pMap[String(p.id_pengajuan || '').trim()] = toClientRow('pengajuan', p);
+  for (const p of pengajuan) pMap[String(p.id_pengajuan || '').trim()] = toClientRow('pengajuan', withMasterName(p, masterNames));
 
   const units = [];
   const unitIndex = {};

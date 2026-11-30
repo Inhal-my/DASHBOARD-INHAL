@@ -44,6 +44,23 @@ describe('getStudentPortalData', () => {
     expect(data.history).toEqual([]);
   });
 
+  it('memakai nama master saat pengajuan menyimpan placeholder', async () => {
+    await env.DB.prepare(
+      "INSERT INTO pengajuan (timestamp,id_pengajuan,npm,nama_lengkap,status) VALUES ('2026-09-10T08:00:00','INHAL-ph','2201010002','Mahasiswa','Menunggu')"
+    ).run();
+    const data = await getStudentPortalData(env.DB, '2201010002');
+    expect(data.nama).toBe('Budi Santoso');
+    expect(data.history).toHaveLength(1);
+  });
+
+  it('memprioritaskan nama master di atas nama pengajuan lama', async () => {
+    await env.DB.prepare(
+      "INSERT INTO pengajuan (timestamp,id_pengajuan,npm,nama_lengkap,status) VALUES ('2026-09-10T08:00:00','INHAL-old','2201010001','Nama Lama','Menunggu')"
+    ).run();
+    const data = await getStudentPortalData(env.DB, '2201010001');
+    expect(data.nama).toBe('Aisyah Putri');
+  });
+
   it('returns error for an unknown npm', async () => {
     const data = await getStudentPortalData(env.DB, '9999999999');
     expect(data.error).toContain('tidak ditemukan');

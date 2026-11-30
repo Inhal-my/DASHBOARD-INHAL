@@ -1,8 +1,8 @@
 import {
   buildPengajuanKey, buildDetailKegiatanRows, normalizeFormText,
-  isValidEmail, isValidPhone, isValidDateOnly, nowLocalIso, newIdPengajuan
+  isValidEmail, isValidPhone, isValidDateOnly, nowLocalIso, newIdPengajuan, isPlaceholderName
 } from './lib.js';
-import { getBagianMap, findDuplicatePengajuan } from './repo.js';
+import { getBagianMap, findDuplicatePengajuan, getStudentNameByNpm } from './repo.js';
 import { saveDriveFile } from './drive.js';
 
 const JENIS_VALID = ['Ujian', 'SGD', 'KKD', 'Praktikum'];
@@ -73,12 +73,18 @@ export async function createPengajuan(db, formData, env, opts) {
   const sumber = manual ? 'Manual' : 'Portal';
 
   const npm = normalizeFormText(formData.npm);
-  const nama = normalizeFormText(formData.namaLengkap);
+  let nama = normalizeFormText(formData.namaLengkap);
   const email = normalizeFormText(formData.email);
   const noHp = normalizeFormText(formData.noHp);
   const jenis = normalizeFormText(formData.jenisKegiatan);
   if (!npm || !nama) {
     return { success: false, message: 'NPM dan Nama Lengkap wajib diisi.' };
+  }
+  const masterName = await getStudentNameByNpm(db, npm);
+  if (!isPlaceholderName(masterName)) {
+    nama = String(masterName).trim();
+  } else if (isPlaceholderName(nama)) {
+    return { success: false, message: 'Nama lengkap tidak valid. Gunakan nama sesuai data mahasiswa.' };
   }
   if (!manual) {
     if (!normalizeFormText(formData.blok)) {

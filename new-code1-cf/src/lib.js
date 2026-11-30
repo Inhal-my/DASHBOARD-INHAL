@@ -11,6 +11,11 @@ export function normalizeFormText(value) {
   return String(value == null ? '' : value).trim();
 }
 
+export function isPlaceholderName(value) {
+  const key = norm(value).replace(/[.\s]+$/g, '');
+  return key === '' || key === '-' || key === 'mahasiswa' || key === 'tidak diketahui' || key === 'unknown';
+}
+
 export function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || '').trim());
 }

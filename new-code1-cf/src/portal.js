@@ -1,4 +1,5 @@
 import { getBuktiMode, getStudentNameByNpm } from './repo.js';
+import { isPlaceholderName } from './lib.js';
 import { parseFileInput } from './uploads.js';
 import { saveDriveFile, ALLOWED_BA_MIME, MAX_BA_UPLOAD_BYTES } from './drive.js';
 import { sendReceiptEmail } from './write/email.js';
@@ -132,11 +133,12 @@ export async function getStudentPortalData(db, npm) {
   }
 
   const rows = (all || []).filter((p) => normalizeNpm(p.npm) === npmKey);
-  let namaLengkap = '';
+  const masterName = await getStudentNameByNpm(db, npmKey);
+  let namaLengkap = isPlaceholderName(masterName) ? '' : String(masterName).trim();
   const history = [];
 
   rows.forEach((p) => {
-    if (!namaLengkap && p.nama_lengkap) namaLengkap = String(p.nama_lengkap).trim();
+    if (!namaLengkap && !isPlaceholderName(p.nama_lengkap)) namaLengkap = String(p.nama_lengkap).trim();
     const id = String(p.id_pengajuan || '').trim();
     const pDetails = detailById.get(id) || [];
     const detailText = pDetails
@@ -168,9 +170,6 @@ export async function getStudentPortalData(db, npm) {
     });
   });
 
-  if (!namaLengkap) {
-    namaLengkap = await getStudentNameByNpm(db, npmKey);
-  }
   if (!namaLengkap && history.length === 0) {
     return { error: 'Data pengajuan tidak ditemukan untuk NPM ' + npmRaw + '.' };
   }

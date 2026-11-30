@@ -84,6 +84,13 @@ describe('dashboard read', () => {
     expect(none).toHaveLength(0);
   });
 
+  it('memakai nama master mahasiswa pada daftar pengajuan', async () => {
+    await seed();
+    const ctx = await adminCtx();
+    const rows = await getPengajuanList(env.DB, {}, ctx);
+    expect(rows[0]['Nama Lengkap']).toBe('Aisyah Putri');
+  });
+
   it('menghitung biaya KKD/SGD dari Detail Inhal, bukan dari jenis', async () => {
     const ctx = await adminCtx();
     await env.DB.prepare("INSERT INTO master_biaya (kegiatan,biaya) VALUES ('Inhal','Rp. 250.000')").run();

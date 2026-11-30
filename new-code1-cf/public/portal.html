@@ -769,9 +769,11 @@
                     this.view = 'form';
                     if (this.user && this.user.npm) {
                         this.regForm.npm = this.user.npm;
-                        this.regForm.namaLengkap = this.user.nama || '';
+                        const namaUser = String(this.user.nama || '').trim();
+                        this.regForm.namaLengkap = (namaUser && namaUser.toLowerCase() !== 'mahasiswa') ? namaUser : '';
                         this.regForm.email = this.user.email || '';
                         this.regForm.noHp = this.user.noHp || '';
+                        if (!this.regForm.namaLengkap) this.onNpmBlur();
                     }
                     window.scrollTo(0, 0);
                     this.loadRegOptions();
@@ -800,10 +802,12 @@
                 },
                 async onNpmBlur() {
                     const npm = this.regForm.npm.trim();
-                    if (!npm || this.regForm.namaLengkap.trim()) return;
+                    if (!npm) return;
+                    const current = String(this.regForm.namaLengkap || '').trim();
+                    if (current && current.toLowerCase() !== 'mahasiswa') return;
                     try {
                         const name = await this.run('getStudentNameByNpm', npm);
-                        if (name && !this.regForm.namaLengkap.trim()) this.regForm.namaLengkap = name;
+                        if (name) this.regForm.namaLengkap = name;
                     } catch (e) { /* non-blokir */ }
                 },
                 onFileSurat(e) {
@@ -851,6 +855,10 @@
                     const jenis = this.regForm.jenisKegiatan;
                     if (!this.regForm.npm.trim() || !this.regForm.namaLengkap.trim() || !this.regForm.blok || !jenis) {
                         this.showToast('Lengkapi NPM, Nama Lengkap, Blok, dan Jenis Kegiatan.', 'error');
+                        return;
+                    }
+                    if (String(this.regForm.namaLengkap || '').trim().toLowerCase() === 'mahasiswa') {
+                        this.showToast('Nama lengkap tidak valid. Gunakan nama sesuai data mahasiswa.', 'error');
                         return;
                     }
                     const email = this.regForm.email.trim();
