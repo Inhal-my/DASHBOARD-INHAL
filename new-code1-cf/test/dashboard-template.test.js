@@ -739,7 +739,11 @@ describe('dashboard periksa pembayaran', () => {
 
   it('menyediakan opsi Gratis, gratiskanPembayaran, dan Batalkan Gratis', async () => {
     const html = await loadDashboardHtml();
-    expect(html).toContain('<option value="gratis">Gratis (bebaskan biaya)</option>');
+    expect(html).toContain(`@click="pilihKesesuaian('pas')"`);
+    expect(html).toContain(`@click="pilihKesesuaian('kurang')"`);
+    expect(html).toContain(`@click="pilihKesesuaian('lebih')"`);
+    expect(html).toContain(`@click="pilihKesesuaian('gratis')"`);
+    expect(html).toContain('pilihKesesuaian(value)');
     expect(html).toContain("this.run('gratiskanPembayaran'");
     expect(html).toContain("this.run('correctPembayaran'");
     expect(html).toContain("mode: 'batal_gratis'");
@@ -749,7 +753,7 @@ describe('dashboard periksa pembayaran', () => {
   it('mendefinisikan CSS kunci modal pembayaran', async () => {
     const html = await loadDashboardHtml();
     const selectors = cssSelectors(html);
-    for (const sel of ['.pm-scrim', '.pm-panel', '.pm-open-btn', '.pm-badge.wait', '.pm-badge.acc', '.input.is-error']) {
+    for (const sel of ['.pm-scrim', '.pm-panel', '.pm-open-btn', '.pm-badge.wait', '.pm-badge.acc', '.pm-seg', '.input.is-error']) {
       expect(selectors.has(sel)).toBe(true);
     }
   });
