@@ -9,6 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="/vendor/bootstrap-icons.min.css" rel="stylesheet">
     <link href="/bukti-preview.css" rel="stylesheet">
+    <link href="/payment-inspector.css" rel="stylesheet">
 <style>
         body { background: #f5f6fa; }
         ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -3526,132 +3527,17 @@
         </div>
 
         <!-- ============ MODAL: PERIKSA PEMBAYARAN ============ -->
-        <div v-if="periksa.open && periksa.item" class="pm-scrim" @click.self="closePeriksa">
-            <aside class="pm-panel" :class="{ impact: periksa.stamp }" role="dialog" aria-modal="true" aria-labelledby="periksaTitle">
-                <div class="pm-head">
-                    <div class="min-w-0">
-                        <div class="pm-eyebrow">Periksa Pembayaran</div>
-                        <div id="periksaTitle" class="pm-title">{{ periksa.item.nama }}</div>
-                        <div class="pm-sub">{{ periksa.item.npm }} <span class="text-slate-300">|</span> {{ periksa.item.jenis }}<span v-if="periksa.item.detail"> - {{ periksa.item.detail }}</span></div>
-                    </div>
-                    <button type="button" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100" aria-label="Tutup" @click="closePeriksa"><i class="bi bi-x-lg"></i></button>
-                </div>
-                <div class="pm-body">
-                    <div class="pm-summary">
-                        <div><div class="pm-k">Tagihan</div><div class="pm-v">{{ formatBiaya(periksa.item.biaya) }}</div></div>
-                        <div><div class="pm-k">Status</div><div class="mt-0.5"><span :class="bayarBadgeCls(periksa.item.statusPembayaran)">{{ bayarLabel(periksa.item.statusPembayaran) }}</span></div></div>
-                        <div><div class="pm-k">Blok</div><div class="pm-v">{{ periksa.item.blok }}</div></div>
-                        <div><div class="pm-k">Revisi</div><div class="pm-v">{{ periksa.item.revision }}</div></div>
-                    </div>
-
-                    <section class="pm-card">
-                        <div class="pm-eyebrow">Bukti Bayar</div>
-                        <a v-if="periksa.item.linkBukti" :href="safeUrl(periksa.item.linkBukti)" target="_blank" rel="noopener noreferrer" class="btn-bukti mt-2" @pointerenter="onBuktiEnter($event, periksa.item.linkBukti, 'Bukti Bayar')" @pointerleave="onBuktiLeave" @click.stop="closeBuktiPreview()"><i class="bi bi-box-arrow-up-right"></i> Buka Bukti Bayar</a>
-                        <div v-else class="mt-2 text-sm text-slate-400">Belum ada bukti bayar.</div>
-                        <div v-if="periksa.item.statusPembayaran === 'menunggu'" class="pm-warn mt-3"><i class="bi bi-info-circle"></i> Periksa nominal dan tanggal pada bukti sebelum menekan Valid.</div>
-                    </section>
-
-                    <section v-if="periksa.item.statusPembayaran === 'valid' || periksa.item.statusPembayaran === 'gratis'" class="pm-card pm-valid">
-                        <div class="pm-eyebrow">Hasil Verifikasi</div>
-                        <div class="pm-grid mt-2">
-                            <div><div class="pm-k">Nominal Masuk</div><div class="pm-v">{{ formatBiaya(periksa.item.nominal) }}</div></div>
-                            <div><div class="pm-k">Kesesuaian</div><div class="pm-v">{{ bayarKesesuaianLabel(periksa.item.kesesuaian) }}</div></div>
-                            <div><div class="pm-k">Tanggal Bayar</div><div class="pm-v">{{ periksa.item.tanggalBayar ? formatTanggal(periksa.item.tanggalBayar) : '-' }}</div></div>
-                            <div><div class="pm-k">Metode</div><div class="pm-v">{{ periksa.item.metode || '-' }}</div></div>
-                            <div><div class="pm-k">Diverifikasi Oleh</div><div class="pm-v">{{ periksa.item.verifiedBy || '-' }}</div></div>
-                            <div><div class="pm-k">Waktu Verifikasi</div><div class="pm-v">{{ periksa.item.verifiedAt ? formatTanggalWaktu(periksa.item.verifiedAt) : '-' }}</div></div>
-                        </div>
-                        <div v-if="periksa.item.catatanVerifikasi" class="pm-info mt-3"><div class="pm-k">Catatan</div><div class="mt-1">{{ periksa.item.catatanVerifikasi }}</div></div>
-                        <div v-if="periksa.item.statusPembayaran === 'gratis'" class="pm-info mt-3"><i class="bi bi-gift mr-1"></i> Pembayaran gratis. Status ACC final dan surat final dikirim otomatis.</div>
-                        <div class="pm-actions">
-                            <button v-if="periksa.item.statusPembayaran === 'gratis'" type="button" class="btn-soft text-rose-600" :disabled="periksa.saving" @click="batalGratis">Batalkan Gratis</button>
-                            <button type="button" class="btn-soft" @click="closePeriksa">Tutup</button>
-                        </div>
-                    </section>
-
-                    <section v-else class="pm-card">
-                        <template>
-                            <div class="pm-grid">
-                                <div class="pm-seg-row">
-                                    <label class="label">Kesesuaian <span class="text-rose-500">*</span></label>
-                                    <div class="pm-seg">
-                                        <button type="button" :class="{ on: periksa.form.kesesuaian === 'pas' }" @click="pilihKesesuaian('pas')"><i class="bi bi-equals"></i> Pas</button>
-                                        <button type="button" :class="{ on: periksa.form.kesesuaian === 'kurang' }" @click="pilihKesesuaian('kurang')"><i class="bi bi-arrow-down"></i> Kurang</button>
-                                        <button type="button" :class="{ on: periksa.form.kesesuaian === 'lebih' }" @click="pilihKesesuaian('lebih')"><i class="bi bi-arrow-up"></i> Lebih</button>
-                                        <button type="button" :class="{ on: periksa.form.kesesuaian === 'gratis', free: periksa.form.kesesuaian === 'gratis' }" @click="pilihKesesuaian('gratis')"><i class="bi bi-gift"></i> Gratis</button>
-                                    </div>
-                                </div>
-                                <div>
-                                    <label class="label">Nominal Masuk <span v-if="periksa.form.kesesuaian !== 'gratis'" class="text-rose-500">*</span></label>
-                                    <input v-model="periksa.form.nominal" type="number" min="0" class="input" :class="periksaKesesuaianInfo.cocok ? '' : 'is-error'" :disabled="periksa.form.kesesuaian === 'gratis'">
-                                </div>
-                                <div class="pm-hint" :class="periksa.form.kesesuaian === 'gratis' ? 'free' : (periksaKesesuaianInfo.cocok ? '' : 'bad')"><i class="bi bi-info-circle"></i> {{ periksaKesesuaianInfo.teks }}</div>
-                                <div>
-                                    <label class="label">Tanggal Daftar</label>
-                                    <div class="input bg-slate-50 text-slate-600">{{ periksa.item.tanggalDaftar ? formatTanggalWaktu(periksa.item.tanggalDaftar) : '-' }}</div>
-                                </div>
-                                <div>
-                                    <label class="label">Tanggal Upload Bukti</label>
-                                    <div class="input bg-slate-50 text-slate-600">{{ periksaUploadLabel(periksa.item) }}</div>
-                                </div>
-                                <div v-if="periksa.form.kesesuaian !== 'gratis'">
-                                    <label class="label">Tanggal Bayar <span class="text-rose-500">*</span></label>
-                                    <input v-model="periksa.form.tanggal" type="date" class="input">
-                                </div>
-                                <div v-if="periksa.form.kesesuaian !== 'gratis'">
-                                    <label class="label">Metode</label>
-                                    <input v-model="periksa.form.metode" type="text" class="input" placeholder="Transfer, tunai, ...">
-                                </div>
-                            </div>
-                            <div v-if="periksa.item.uploadResetAt" class="pm-warn mt-3">
-                                <i class="bi bi-arrow-counterclockwise"></i> Berkas direset {{ formatTanggalWaktu(periksa.item.uploadResetAt) }} oleh {{ periksa.item.uploadResetBy || 'Admin' }}.
-                                <span v-if="periksa.item.uploadResetNote"> Catatan: {{ periksa.item.uploadResetNote }}</span>
-                            </div>
-                            <div class="mt-3">
-                                <label class="label">Catatan Verifikasi</label>
-                                <textarea v-model="periksa.form.catatan" rows="2" class="input" placeholder="Opsional"></textarea>
-                            </div>
-                            <div class="pm-warn mt-3"><i class="bi bi-exclamation-triangle"></i> Menekan Valid mengubah status menjadi ACC dan mengirim surat final ke mahasiswa serta Bagian.</div>
-                            <div class="pm-actions">
-                                <button type="button" class="btn-soft" @click="closePeriksa">Tutup</button>
-                                <button type="button" class="btn-primary" :disabled="periksa.saving" @click="submitValid">
-                                    <i class="bi bi-check2-circle"></i> {{ periksa.saving ? 'Menyimpan...' : 'Valid' }}
-                                </button>
-                            </div>
-                        </template>
-                    </section>
-
-                    <section v-if="periksa.item.statusPembayaran !== 'gratis'" class="pm-card">
-                        <div class="pm-eyebrow">Alur Berkas</div>
-                        <div class="pm-steps mt-2">
-                            <div v-for="step in periksaTimeline(periksa.item)" :key="'step-' + step.label" class="pm-step">
-                                <i class="bi" :class="step.icon"></i>
-                                <div>
-                                    <div class="t">{{ step.label }}</div>
-                                    <div class="d">{{ step.value }}</div>
-                                </div>
-                            </div>
-                        </div>
-                    </section>
-                </div>
-            </aside>
-            <div v-if="periksa.stamp" class="pm-stamp-layer" aria-hidden="true">
-                <div class="pm-stamp-wrap">
-                    <div class="pm-stamp-disc">
-                        <span class="pm-stamp-ripple"></span>
-                        <div class="pm-stamp">
-                            <span class="pm-stamp-ring"></span>
-                            <div>
-                                <div class="s1">VALID</div>
-                                <div class="s2">PEMBAYARAN</div>
-                                <div class="s3">{{ formatTanggal(bayarToday()) }}</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="pm-stamp-caption">Terverifikasi oleh Admin</div>
-                </div>
-            </div>
-        </div>
+        <payment-inspector
+            v-if="periksa.open && periksa.item"
+            :item="periksa.item"
+            :rpc="run"
+            :notify="notify"
+            :fetch-item="fetchPembayaranItem"
+            @close="closePeriksa"
+            @saved="onPaymentSaved"
+            @bukti-enter="onBuktiEnter"
+            @bukti-leave="onBuktiLeave"
+            @bukti-close="closeBuktiPreview"></payment-inspector>
 
         <!-- ============ MOBILE BOTTOM NAV ============ -->
         <nav v-if="loggedIn" class="bottom-nav lg:hidden">
@@ -3944,6 +3830,7 @@
 
     <script src="/gs-shim.js"></script>
     <script src="/app-common.js"></script>
+    <script src="/payment-inspector.js"></script>
     <script>
         function bootDashboard() {
         const APP_URL = '/';
@@ -3975,6 +3862,7 @@
             'getDashboardBootstrap', 'getDashboardStats', 'getPengajuanList',
             'getBagianAggregation', 'getMasterDataMonitor', 'getActivityLog',
             'getRegistrationOptions', 'getMahasiswaByNpm', 'getPengajuanWithDetails',
+            'getPembayaranItem',
             'baAdminGet', 'getUploadMonitor', 'getBaRepairData', 'getBagianBaSettings',
             'mfaStatus', 'diagnosticData', 'previewMasterRename', 'auditMasterIntegrity'
         ]);
@@ -4148,6 +4036,7 @@
 
         const app = createApp({
             mixins: [AppCommon.buktiPreviewMixin],
+            components: { 'payment-inspector': window.PaymentInspector },
             data() {
                 return initialData();
             },
@@ -4885,10 +4774,14 @@
                 canCheckPayment(r) {
                     if (!r || !this.loggedIn) return false;
                     const status = String(r.Status || '').trim();
-                    if (status !== 'Disetujui' && status !== 'ACC') return false;
-                    const ps = this.paymentStatusOf(r);
-                    if (ps === 'gratis') return true;
-                    return !!(String(r['Link Bukti Bayar'] || '').trim() || ps === 'valid');
+                    return status === 'Disetujui' || status === 'ACC';
+                },
+                fetchPembayaranItem(id) {
+                    return this.run('getPembayaranItem', id);
+                },
+                onPaymentSaved() {
+                    this.loadPengajuan();
+                    this.loadStats();
                 },
                 paymentItemFromRow(r) {
                     if (!r) return null;

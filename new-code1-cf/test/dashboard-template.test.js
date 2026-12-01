@@ -49,6 +49,12 @@ async function loadDashboardHtml() {
   return res.text();
 }
 
+async function loadInspector() {
+  const res = await env.ASSETS.fetch(new Request('https://example.com/payment-inspector.js'));
+  expect(res.status).toBe(200);
+  return res.text();
+}
+
 function cssSelectors(html) {
   const css = (html.match(/<style[^>]*>[\s\S]*?<\/style>/g) || [])
     .map((block) => block.replace(/<\/?style[^>]*>/g, ''))
@@ -561,7 +567,8 @@ describe('dashboard gratis oleh verifikator', () => {
   });
   it('tetap menampilkan periksa pembayaran untuk baris gratis', async () => {
     const html = await loadDashboardHtml();
-    expect(html).toContain("if (ps === 'gratis') return true;");
+    expect(html).toContain("return status === 'Disetujui' || status === 'ACC';");
+    expect(html).toContain('<payment-inspector');
   });
   it('menampilkan label Gratis untuk biaya nol', async () => {
     const html = await loadDashboardHtml();
@@ -727,27 +734,29 @@ describe('dashboard periksa pembayaran', () => {
 
   it('membuka modal layar penuh dan memakai verifyPembayaran', async () => {
     const html = await loadDashboardHtml();
-    expect(html).toContain('class="pm-scrim"');
-    expect(html).toContain('class="pm-panel"');
-    expect(html).toContain('periksaKesesuaianInfo');
-    expect(html).toContain('periksaTimeline');
-    expect(html).toContain("this.run('verifyPembayaran'");
-    expect(html).toContain('expectedRevision: it.revision');
-    expect(html).toContain('Menekan Valid mengubah status menjadi ACC');
+    expect(html).toContain('<payment-inspector');
+    expect(html).toContain(':fetch-item="fetchPembayaranItem"');
+    expect(html).toContain("run('getPembayaranItem'");
     expect(html).toContain('await this.loadPengajuan();');
+    const code = await loadInspector();
+    expect(code).toContain('periksaKesesuaianInfo');
+    expect(code).toContain('periksaTimeline');
+    expect(code).toContain("rpc('verifyPembayaran'");
+    expect(code).toContain('expectedRevision: it.revision');
   });
 
   it('menyediakan opsi Gratis, gratiskanPembayaran, dan Batalkan Gratis', async () => {
     const html = await loadDashboardHtml();
-    expect(html).toContain(`@click="pilihKesesuaian('pas')"`);
-    expect(html).toContain(`@click="pilihKesesuaian('kurang')"`);
-    expect(html).toContain(`@click="pilihKesesuaian('lebih')"`);
-    expect(html).toContain(`@click="pilihKesesuaian('gratis')"`);
     expect(html).toContain('pilihKesesuaian(value)');
     expect(html).toContain("this.run('gratiskanPembayaran'");
     expect(html).toContain("this.run('correctPembayaran'");
     expect(html).toContain("mode: 'batal_gratis'");
     expect(html).toContain('Batalkan status gratis');
+    const code = await loadInspector();
+    expect(code).toContain('pm2-seg');
+    for (const v of ['pas', 'kurang', 'lebih', 'gratis']) {
+      expect(code).toContain("pilihKesesuaian(\\'" + v + "\\')");
+    }
   });
 
   it('mendefinisikan CSS kunci modal pembayaran', async () => {
@@ -760,10 +769,11 @@ describe('dashboard periksa pembayaran', () => {
 
   it('menampilkan stempel Valid 3D hanya setelah validasi berhasil', async () => {
     const html = await loadDashboardHtml();
-    expect(html).toContain('class="pm-panel" :class="{ impact: periksa.stamp }"');
-    expect(html).toContain('v-if="periksa.stamp" class="pm-stamp-layer"');
-    expect(html).toContain('class="pm-stamp-caption">Terverifikasi oleh Admin');
-    expect(html).toContain('{{ formatTanggal(bayarToday()) }}');
+    const code = await loadInspector();
+    expect(code).toContain('class="pm2-panel" :class="{ impact: stamp }"');
+    expect(code).toContain('v-if="stamp" class="pm-stamp-layer"');
+    expect(code).toContain('class="pm-stamp-caption">Terverifikasi oleh Admin');
+    expect(code).toContain('{{ todayLabel }}');
     expect(html).toContain('stamp: false,');
     expect(html).toContain('animating: false,');
     expect(html).toContain('if (this.periksa.animating) return;');

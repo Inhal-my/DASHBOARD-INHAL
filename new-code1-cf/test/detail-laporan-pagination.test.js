@@ -37,7 +37,7 @@ describe('paginasi tabel detail laporan: state & helper', () => {
   it('mendaftarkan komponen pager-bar', async () => {
     const html = await loadHtml();
     expect(html).toContain('const PagerBar = {');
-    expect(html).toContain('components: { ExpandedDetail, PagerBar },');
+    expect(html).toContain('components: { ExpandedDetail, PagerBar, \'payment-inspector\': window.PaymentInspector },');
     expect(html).toContain("emits: ['go', 'size'],");
   });
 

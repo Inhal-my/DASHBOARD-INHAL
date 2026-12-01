@@ -49,6 +49,12 @@ async function loadHtml() {
   return res.text();
 }
 
+async function loadInspector() {
+  const res = await env.ASSETS.fetch(new Request('https://example.com/payment-inspector.js'));
+  expect(res.status).toBe(200);
+  return res.text();
+}
+
 function cssSelectors(html) {
   const css = (html.match(/<style[^>]*>[\s\S]*?<\/style>/g) || [])
     .map((block) => block.replace(/<\/?style[^>]*>/g, ''))
@@ -226,7 +232,9 @@ describe('detail laporan tab pembayaran', () => {
     const html = await loadHtml();
     expect(html).not.toContain('periksa.item.final');
     expect(html).not.toContain('Pembayaran final/BA hanya dapat diperiksa.');
-    expect(html).toContain('@click="openKoreksi"');
+    expect(html).toContain('<payment-inspector');
+    const code = await loadInspector();
+    expect(code).toContain('openKoreksi');
   });
   it('export memuat status pembayaran dan kolom baru', async () => {
     const html = await loadHtml();
@@ -282,38 +290,60 @@ describe('detail laporan tab pembayaran', () => {
   });
   it('menyediakan panel Periksa, Valid, dan Koreksi ber-audit', async () => {
     const html = await loadHtml();
-    expect(html).toContain('openPeriksa');
-    expect(html).toContain('submitValid');
-    expect(html).toContain("run('verifyPembayaran'");
-    expect(html).toContain('expectedRevision: it.revision');
-    expect(html).toContain('openKoreksi');
-    expect(html).toContain('submitKoreksi');
-    expect(html).toContain("run('correctPembayaran'");
-    expect(html).toContain('Alasan Koreksi');
-    expect(html).toContain('buka_kembali');
-    expect(html).toContain('Koreksi administratif');
+    expect(html).toContain('<payment-inspector');
+    expect(html).toContain('@saved="onPaymentSaved"');
+    expect(html).toContain('@close="closePeriksa"');
+    expect(html).toContain(':fetch-item="fetchPembayaranItem"');
+    expect(html).toContain("run('getPembayaranItem'");
+    const code = await loadInspector();
+    expect(code).toContain("rpc('verifyPembayaran'");
+    expect(code).toContain('expectedRevision: it.revision');
+    expect(code).toContain("rpc('correctPembayaran'");
+    expect(code).toContain('Alasan Koreksi');
+    expect(code).toContain('buka_kembali');
+    expect(code).toContain('Koreksi administratif');
   });
   it('panel Periksa memakai segmented Kesesuaian empat pilihan dan helper', async () => {
-    const html = await loadHtml();
-    expect(html).toContain('<div class="pm2-seg">');
-    expect(html).toContain("@click=\"pilihKesesuaian('pas')\"");
-    expect(html).toContain("@click=\"pilihKesesuaian('kurang')\"");
-    expect(html).toContain("@click=\"pilihKesesuaian('lebih')\"");
-    expect(html).toContain("@click=\"pilihKesesuaian('gratis')\"");
-    expect(html).toContain('periksaHelperClass');
-    expect(html).toContain("run('gratiskanPembayaran'");
-    expect(html).toContain("run('correctPembayaran'");
-    expect(html).toContain('batal_gratis');
-    expect(html).not.toContain('onNominalInput');
-    expect(html).toContain('periksaKesesuaianInfo.teks');
-    expect(html).toContain('periksaUploadLabel');
-    expect(html).toContain('uploadBukti = data.uploadBukti || []');
-    expect(html).toContain('Berkas direset');
-    expect(html).toContain('periksaTimeline');
-    expect(html).toContain('Pembayaran Valid');
-    expect(html).toContain('Pembayaran Gratis');
-    expect(html).toContain('Batalkan Gratis');
-    expect(html).toContain('pm2-result');
+    const code = await loadInspector();
+    expect(code).toContain('pm2-seg');
+    expect(code).toContain("pilihKesesuaian(\\'pas\\')");
+    expect(code).toContain("pilihKesesuaian(\\'kurang\\')");
+    expect(code).toContain("pilihKesesuaian(\\'lebih\\')");
+    expect(code).toContain("pilihKesesuaian(\\'gratis\\')");
+    expect(code).toContain('periksaHelperClass');
+    expect(code).toContain("rpc('gratiskanPembayaran'");
+    expect(code).toContain("rpc('correctPembayaran'");
+    expect(code).toContain('batal_gratis');
+    expect(code).not.toContain('onNominalInput');
+    expect(code).toContain('periksaKesesuaianInfo.teks');
+    expect(code).toContain('periksaUploadLabel');
+    expect(code).toContain('sumberUpload');
+    expect(code).toContain('Berkas direset');
+    expect(code).toContain('periksaTimeline');
+    expect(code).toContain('Pembayaran Valid');
+    expect(code).toContain('Pembayaran Gratis');
+  });
+  it('panel Periksa memakai segmented Kesesuaian empat pilihan dan helper', async () => {
+    const code = await loadInspector();
+    expect(code).toContain('pm2-seg');
+    expect(code).toContain("pilihKesesuaian(\\'pas\\')");
+    expect(code).toContain("pilihKesesuaian(\\'kurang\\')");
+    expect(code).toContain("pilihKesesuaian(\\'lebih\\')");
+    expect(code).toContain("pilihKesesuaian(\\'gratis\\')");
+    expect(code).toContain('periksaHelperClass');
+    expect(code).toContain("rpc('gratiskanPembayaran'");
+    expect(code).toContain("rpc('correctPembayaran'");
+    expect(code).toContain('batal_gratis');
+    expect(code).not.toContain('onNominalInput');
+    expect(code).toContain('periksaKesesuaianInfo.teks');
+    expect(code).toContain('periksaUploadLabel');
+    expect(code).toContain('sumberUpload');
+    expect(code).toContain('Berkas direset');
+    expect(code).toContain('periksaTimeline');
+    expect(code).toContain('Pembayaran Valid');
+    expect(code).toContain('Pembayaran Gratis');
+    expect(code).toContain('Batalkan Gratis');
+    expect(code).toContain('pm2-result');
   });
   it('periksaKesesuaianInfo adalah computed, bukan method', async () => {
     const html = await loadHtml();
@@ -332,9 +362,11 @@ describe('detail laporan tab pembayaran', () => {
   it('menampilkan riwayat verifikasi dan koreksi per pengajuan', async () => {
     const html = await loadHtml();
     expect(html).toContain('bayarRevisiFor');
-    expect(html).toContain('Riwayat Verifikasi & Koreksi');
     expect(html).toContain('bayarModeLabel');
     expect(html).toContain('pembayaranRevisi = data.pembayaranRevisi || []');
+    const code = await loadInspector();
+    expect(code).toContain('Riwayat Verifikasi & Koreksi');
+    expect(code).toContain('bayarRevisiFor');
   });
   it('kartu preview file memakai teleport dan mixin bersama', async () => {
     const html = await loadHtml();

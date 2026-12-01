@@ -33,6 +33,17 @@ async function main() {
     await page.getByRole('heading', { name: 'Verifikasi Pengajuan' }).waitFor();
     console.log('OK login admin');
 
+    const periksaBtn = page.getByTitle('Periksa Pembayaran').first();
+    if (await periksaBtn.count()) {
+      await periksaBtn.click();
+      const panel = page.locator('.pi-scrim .pm2-panel');
+      await panel.waitFor({ timeout: 15000 });
+      await panel.getByText('Periksa Pembayaran', { exact: true }).first().waitFor();
+      await panel.getByRole('button', { name: 'Tutup' }).first().click();
+      await page.locator('.pi-scrim').waitFor({ state: 'hidden', timeout: 10000 });
+      console.log('OK modal periksa pembayaran bersama');
+    }
+
     await sidebar.getByRole('link', { name: 'Statistik' }).click();
     await page.getByRole('heading', { name: 'Statistik Pendaftaran' }).waitFor();
     await sidebar.getByRole('link', { name: 'Berita Acara' }).click();

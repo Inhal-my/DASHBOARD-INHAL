@@ -104,9 +104,13 @@ describe('preview bukti bersama', () => {
     expect(css).toContain('@media (max-width:1023px){ .bukti-preview { display: none !important; } }');
 
     const detail = await asset('/detail-laporan.html');
-    expect(detail).toContain("periksa.item.linkBukti, 'Bukti Bayar'");
-    expect(detail).toContain('@pointerenter="onBuktiEnter($event, periksa.item.linkBukti');
-    expect(detail).toContain('@pointerleave="onBuktiLeave"');
+    expect(detail).toContain('<payment-inspector');
+    expect(detail).toContain('@bukti-enter="onBuktiEnter"');
+    expect(detail).toContain('@bukti-leave="onBuktiLeave"');
+
+    const inspector = await asset('/payment-inspector.js');
+    expect(inspector).toContain("$emit(\\'bukti-enter\\', $event, it.linkBukti, \\'Bukti Bayar\\')");
+    expect(inspector).toContain("$emit(\\'bukti-leave\\')");
 
     const dashboard = await asset('/dashboard.html');
     expect(dashboard).toContain('<link href="/bukti-preview.css" rel="stylesheet">');

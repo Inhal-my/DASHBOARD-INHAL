@@ -1,6 +1,7 @@
 import { requireAdmin } from '../session.js';
 import { toClientRow } from './columns.js';
 import { formatRupiah, formatBiaya, getMasterOptions, getBiayaMap, getBiayaOverrideMap, resolveBiayaForPengajuan, buildDetailRowsByPengajuan, resolveBagian12, kegiatanKey } from './common.js';
+import { computeUploadBukti, mapPembayaranRevisiRow } from './pembayaranItem.js';
 import { computeUnitProgress } from './kegiatan.js';
 import { buildBaPelaksanaanAudit } from './baAudit.js';
 import { loadBaSesiMap, baJadwalIds, baIdByJadwal as buildBaIdByJadwal } from './baSesi.js';
@@ -10,14 +11,6 @@ import { paymentGatePassed } from '../paymentGate.js';
 function baSumber(r) {
   const s = String((r && r.Sumber) || '').trim().toLowerCase();
   return s === 'admin' ? 'Admin' : 'Bagian';
-}
-
-// Kunci berkas bukti bayar: id file Drive bila ada, jika tidak URL apa adanya.
-function buktiKey(url) {
-  const s = String(url || '').trim();
-  if (!s) return '';
-  const m = s.match(/[=\/]([\w-]{20,})/);
-  return m ? m[1] : s;
 }
 
 export async function getLaporanBootstrap(db, ctx) {
@@ -335,25 +328,10 @@ export async function getLaporanBootstrap(db, ctx) {
   for (const u of units) u.jadwal = jadwalByKey[u.key] || [];
   const baAudit = buildBaPelaksanaanAudit(units, jadwalList);
 
-  // Waktu unggah bukti bayar = unggahan terakhir berkas yang sedang dipakai.
   const uploadBukti = pengajuan.map((p) => {
     const idp = String(p.id_pengajuan || '').trim();
-    const current = buktiKey(p.link_bukti_bayar);
-    const resetAt = String(p.upload_reset_at || '').trim();
-    let waktu = '';
-    if (current) {
-      const list = uploadsByPengajuan[idp] || [];
-      for (let i = list.length - 1; i >= 0; i--) {
-        const log = list[i];
-        // Baris penanda reset menyimpan berkas lama, jadi abaikan bersama unggahan sebelum reset.
-        if (resetAt && log.timestamp <= resetAt) continue;
-        if (log.linkBukti && buktiKey(log.linkBukti) === current) {
-          waktu = log.timestamp;
-          break;
-        }
-      }
-    }
-    return { idPengajuan: idp, waktuUploadBukti: waktu, sumberUpload: waktu ? 'Portal Mahasiswa' : '' };
+    const upload = computeUploadBukti(p, uploadsByPengajuan[idp] || []);
+    return { idPengajuan: idp, waktuUploadBukti: upload.waktuUploadBukti, sumberUpload: upload.sumberUpload };
   });
 
   return {
@@ -367,16 +345,7 @@ export async function getLaporanBootstrap(db, ctx) {
     kegiatan: units,
     jadwal: jadwalList,
     baAudit: { summary: baAudit.summary },
-    pembayaranRevisi: revisionRows.map((r) => ({
-      id: r.id, idPengajuan: r.id_pengajuan, revision: r.revision, mode: r.mode,
-      statusLama: r.status_lama || '', statusBaru: r.status_baru || '',
-      kesesuaianLama: r.kesesuaian_lama || '', kesesuaianBaru: r.kesesuaian_baru || '',
-      nominalLama: r.nominal_lama == null ? null : Number(r.nominal_lama),
-      nominalBaru: r.nominal_baru == null ? null : Number(r.nominal_baru),
-      tanggalLama: r.tanggal_lama || '', tanggalBaru: r.tanggal_baru || '',
-      metodeLama: r.metode_lama || '', metodeBaru: r.metode_baru || '',
-      alasan: r.alasan || '', catatan: r.catatan || '', actor: r.actor || '', createdAt: r.created_at || ''
-    })),
+    pembayaranRevisi: revisionRows.map(mapPembayaranRevisiRow),
     bagian: { categories: ['Ujian', 'SGD', 'KKD'], labs }
   };
 }

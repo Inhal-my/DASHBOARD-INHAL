@@ -3,6 +3,7 @@ import { mfaStatus, mfaSetup, mfaEnable, mfaDisable } from './mfa/service.js';
 import { getBaginaConfig, getBagianBootstrap, getBeritaAcaraList } from './read/bagian.js';
 import { getKalenderBagianPelaksanaan } from './read/kalender.js';
 import { getLaporanBootstrap } from './read/laporan.js';
+import { getPembayaranItem } from './read/pembayaranItem.js';
 import { getMahasiswaByNpm, getDosenOptions, getBagianStaffList, getMasterOptions } from './repo.js';
 import { filterKkdSgdDetailOptions } from './read/common.js';
 import { registerManualPengajuan } from './pengajuan.js';
@@ -69,6 +70,7 @@ const HANDLERS = {
   getMasterDataMonitor: (db, args, ctx) => getMasterDataMonitor(db, ctx),
   getUploadMonitor: (db, args, ctx) => getUploadMonitor(db, ctx),
   getPengajuanWithDetails: (db, args, ctx) => getPengajuanWithDetails(db, args[0], ctx),
+  getPembayaranItem: (db, args, ctx) => getPembayaranItem(db, args[0], ctx),
   getBaUploadOptions: (db, args, ctx) => getBaUploadOptions(db, ctx),
   uploadSuratKeterangan: (db, args, ctx) => uploadSuratKeterangan(db, args[0], args[1], ctx),
   diagnosticData: (db, args, ctx) => diagnosticData(db, ctx),
