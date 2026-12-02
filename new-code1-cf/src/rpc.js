@@ -32,6 +32,8 @@ import { getBaRepairData } from './read/baRepair.js';
 import { applyBaRepair, createJadwalFromBa } from './write/baRepair.js';
 import { archiveBeritaAcara, mergeBeritaAcara, restoreBeritaAcara } from './write/baArchive.js';
 import { verifyPembayaran, correctPembayaran, gratiskanPembayaran } from './write/pembayaran.js';
+import { resetSemester } from './semesterReset.js';
+import { restorePrepare, restoreBegin, restoreRows, restoreFinish } from './semesterRestore.js';
 import {
   updatePengajuanFields, updateDetailKegiatan, deleteDetailKegiatan,
   updatePengajuanStatus, deletePengajuanAdmin, updateCheckDataPartial, resetUploadBukti, uploadBuktiAdmin
@@ -98,6 +100,11 @@ const HANDLERS = {
   verifyPembayaran: (db, args, ctx) => verifyPembayaran(db, args[0], ctx),
   gratiskanPembayaran: (db, args, ctx) => gratiskanPembayaran(db, args[0], ctx),
   correctPembayaran: (db, args, ctx) => correctPembayaran(db, args[0], ctx),
+  resetSemester: (db, args, ctx) => resetSemester(db, args, ctx),
+  restorePrepare: (db, args, ctx) => restorePrepare(db, args, ctx),
+  restoreBegin: (db, args, ctx) => restoreBegin(db, args, ctx),
+  restoreRows: (db, args, ctx) => restoreRows(db, args, ctx),
+  restoreFinish: (db, args, ctx) => restoreFinish(db, args, ctx),
   deletePengajuanAdmin: (db, args, ctx) => deletePengajuanAdmin(db, args[0], args[1], ctx),
   sendFinalEmail: (db, args, ctx) => sendFinalEmail(db, args[0], ctx),
   sendApprovalEmail: (db, args, ctx) => sendApprovalEmailManual(db, args[0], ctx),

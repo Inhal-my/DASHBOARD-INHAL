@@ -1,6 +1,7 @@
 import { requireAdmin, AUTH_ERROR } from './session.js';
 import { buildXlsx } from './xlsxExport.js';
 import { TABLE_COLUMNS } from './read/columns.js';
+import { recordBackupGate } from './semesterReset.js';
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -95,8 +96,9 @@ export async function readAllTables(db, scope = 'master') {
 }
 
 export async function exportDatabase(db, token, scope = 'master', now = new Date()) {
+  let session;
   try {
-    await requireAdmin(db, token);
+    session = await requireAdmin(db, token);
   } catch (e) {
     const msg = e && e.message ? e.message : AUTH_ERROR;
     return { status: 401, json: { success: false, message: msg } };
@@ -105,6 +107,13 @@ export async function exportDatabase(db, token, scope = 'master', now = new Date
     const tables = await readAllTables(db, scope === 'all' ? 'all' : 'master');
     const body = buildXlsx(tables);
     const filename = exportFileName(now);
+    if (scope === 'all') {
+      try {
+        await recordBackupGate(db, session, 'xlsx-all');
+      } catch (e) {
+        return { status: 500, json: { success: false, message: 'Gagal mencatat gerbang backup.' } };
+      }
+    }
     return {
       status: 200,
       headers: {

@@ -857,3 +857,38 @@ describe('dashboard cache bootstrap (Level 0B)', () => {
     expect(html).toContain("'getDashboardBootstrap', 'getDashboardStats'");
   });
 });
+
+describe('dashboard reset semester dan restore', () => {
+  it('menyediakan tab Pulihkan Data dan zona hapus dengan tombol tahan 3 detik', async () => {
+    const html = await loadDashboardHtml();
+    expect(html).toContain("key: 'restoreDatabase'");
+    expect(html).toContain("activeMasterCard.key === 'restoreDatabase'");
+    expect(html).toContain("activeMasterCard.key === 'downloadDatabase'");
+    expect(html).toContain('Zona Bahaya: Hapus Data Semester');
+    expect(html).toContain('Tahan 3 detik untuk hapus data');
+    expect(html).toContain('startResetHold');
+    expect(html).toContain('hold-bg');
+    expect(html).toContain('hold-txt-top');
+    expect(html).toContain('setPointerCapture');
+    expect(html).toContain('pointercancel');
+    expect(html).toContain('touch-action: none');
+    expect(html).toContain('user-select: none');
+    expect(html).toContain("performance.now()");
+    expect(html).toContain('/ 3000');
+  });
+
+  it('memakai gate backup, frasa, dan password pada alur hapus dan pulihkan', async () => {
+    const html = await loadDashboardHtml();
+    expect(html).toContain('/api/database-snapshot');
+    expect(html).toContain('downloadSnapshot(');
+    expect(html).toContain("this.run('resetSemester'");
+    expect(html).toContain('HAPUS DATA');
+    expect(html).toContain('PULIHKAN DATA');
+    expect(html).toContain("this.run('restorePrepare'");
+    expect(html).toContain("this.run('restoreBegin'");
+    expect(html).toContain("this.run('restoreRows'");
+    expect(html).toContain("this.run('restoreFinish'");
+    expect(html).toContain('restoreProgressPct');
+    expect(html).toContain('refreshResetGate');
+  });
+});

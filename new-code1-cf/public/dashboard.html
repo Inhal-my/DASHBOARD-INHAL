@@ -807,6 +807,32 @@
             .act-kv { grid-template-columns: 1fr; }
         }
     </style>
+    <style>
+        .hold-btn {
+            position: relative; display: flex; align-items: center; justify-content: center;
+            width: 100%; padding: 0.8rem 1rem; border-radius: 0.85rem;
+            border: 1.5px solid #dc2626; background: #ffffff; color: #dc2626;
+            font-weight: 700; font-size: 0.875rem; overflow: hidden;
+            user-select: none; -webkit-user-select: none; touch-action: none;
+            overscroll-behavior: contain; cursor: pointer; transition: box-shadow .15s ease;
+        }
+        .hold-btn:focus-visible { outline: 2px solid #fca5a5; outline-offset: 2px; }
+        .hold-btn:disabled { opacity: .55; cursor: not-allowed; }
+        .hold-bg { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #dc2626; }
+        .hold-txt { position: relative; z-index: 1; pointer-events: none; white-space: nowrap; }
+        .hold-txt-base { color: #dc2626; }
+        .hold-txt-top {
+            position: absolute; inset: 0; z-index: 2; display: flex; align-items: center;
+            justify-content: center; color: #ffffff; pointer-events: none; white-space: nowrap;
+        }
+        .restore-drop {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: .5rem; width: 100%; padding: 1.5rem 1rem; border-radius: 1rem;
+            border: 1.5px dashed #cbd5e1; background: #f8fafc; color: #475569;
+            cursor: pointer; text-align: center;
+        }
+        .restore-drop:hover { border-color: #6366f1; color: #4f46e5; background: #eef2ff; }
+    </style>
     <script src="/vendor/vue.global.prod.js" defer></script>
     <script src="/scan-pdf.js" defer></script>
     <script src="/dosen-picker.js" defer></script>
@@ -2023,6 +2049,109 @@
                                         <i v-else class="bi bi-download"></i>
                                         {{ master.downloading ? 'Menyiapkan...' : 'Download Database' }}
                                     </button>
+                                </div>
+
+                                <div class="mt-4 rounded-2xl bg-slate-50 p-5 ring-1 ring-slate-100">
+                                    <div class="flex items-start gap-3">
+                                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-sm"><i class="bi bi-filetype-json"></i></div>
+                                        <div class="min-w-0 flex-1">
+                                            <h4 class="text-sm font-bold text-slate-800">Snapshot JSON (data operasional)</h4>
+                                            <p class="mt-0.5 text-xs text-slate-500">Snapshot lengkap data operasional termasuk isi unggahan. Unduhan ini juga memenuhi syarat backup untuk reset/restore dan berlaku 30 menit.</p>
+                                        </div>
+                                    </div>
+                                    <button class="btn-soft mt-4 w-full" :disabled="master.downloading" @click="downloadSnapshot(false)">
+                                        <i class="bi bi-download"></i> Unduh Snapshot JSON
+                                    </button>
+                                </div>
+
+                                <div class="mt-4 rounded-2xl border border-rose-200 bg-rose-50/60 p-5">
+                                    <div class="flex items-start gap-3">
+                                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-rose-600 shadow-sm"><i class="bi bi-exclamation-triangle"></i></div>
+                                        <div class="min-w-0 flex-1">
+                                            <h4 class="text-sm font-bold text-rose-700">Zona Bahaya: Hapus Data Semester</h4>
+                                            <p class="mt-0.5 text-xs text-rose-700/80">Menghapus data operasional (pengajuan, unggahan, BA, jadwal, check data, nomor surat) dan mengembalikan penomoran ke awal. Data master dan audit tetap disimpan.</p>
+                                        </div>
+                                    </div>
+                                    <div class="mt-4 rounded-xl bg-white/70 px-4 py-3 text-xs ring-1 ring-rose-100">
+                                        <div v-if="master.reset.gate && master.reset.gate.ok" class="font-semibold text-emerald-700">
+                                            <i class="bi bi-shield-check"></i> Backup terverifikasi. Berlaku {{ Math.max(1, Math.round((master.reset.gate.expiresInMs || 0) / 60000)) }} menit lagi.
+                                        </div>
+                                        <div v-else class="font-semibold text-amber-700">
+                                            <i class="bi bi-shield-exclamation"></i> {{ (master.reset.gate && master.reset.gate.reason) || 'Unduh backup penuh (XLSX cakupan semua tabel atau Snapshot JSON) terlebih dahulu.' }}
+                                        </div>
+                                        <div v-if="master.reset.counts" class="mt-1 text-slate-500">Total baris operasional saat ini: {{ resetTotalRows }}.</div>
+                                        <button v-if="!(master.reset.gate && master.reset.gate.ok)" class="btn-soft mt-2 !px-3 !py-1.5 text-xs" :disabled="master.downloading" @click="downloadSnapshot(false)">
+                                            <i class="bi bi-download"></i> Unduh snapshot sekarang
+                                        </button>
+                                    </div>
+                                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                                        <div>
+                                            <label class="text-xs font-semibold text-slate-600">Password admin</label>
+                                            <input v-model="master.reset.password" type="password" class="input mt-1 w-full" autocomplete="current-password" placeholder="Password admin" />
+                                        </div>
+                                        <div>
+                                            <label class="text-xs font-semibold text-slate-600">Frasa konfirmasi</label>
+                                            <input v-model="master.reset.phrase" type="text" class="input mt-1 w-full" placeholder="HAPUS DATA" autocomplete="off" />
+                                        </div>
+                                    </div>
+                                    <button type="button" class="hold-btn mt-4" :disabled="master.reset.busy"
+                                        @pointerdown="startResetHold" @pointerup="onResetHoldEnd" @pointermove="onResetHoldMove"
+                                        @pointercancel="cancelResetHold" @pointerleave="cancelResetHold"
+                                        @keydown.space.prevent="startResetHoldKeyboard" @keydown.enter.prevent="startResetHoldKeyboard"
+                                        @keyup.space="cancelResetHold" @keyup.enter="cancelResetHold" @blur="cancelResetHold">
+                                        <span class="hold-bg" :style="{ width: master.reset.holdProgress + '%' }"></span>
+                                        <span class="hold-txt hold-txt-base">{{ master.reset.busy ? 'Menghapus data...' : 'Tahan 3 detik untuk hapus data' }}</span>
+                                        <span class="hold-txt hold-txt-top" :style="{ clipPath: 'inset(0 ' + (100 - master.reset.holdProgress) + '% 0 0)' }">{{ master.reset.busy ? 'Menghapus data...' : 'Tahan 3 detik untuk hapus data' }}</span>
+                                    </button>
+                                    <p v-if="master.reset.error" class="mt-2 text-xs font-semibold text-rose-600">{{ master.reset.error }}</p>
+                                    <p v-if="master.reset.done" class="mt-2 text-xs font-semibold text-emerald-700">Selesai. {{ master.reset.done.totals }} baris operasional dihapus.</p>
+                                </div>
+                            </div>
+
+                            <div v-else-if="activeMasterCard.key === 'restoreDatabase'" class="p-6">
+                                <div class="rounded-2xl bg-slate-50 p-5 ring-1 ring-slate-100">
+                                    <div class="flex items-start gap-3">
+                                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-sm"><i class="bi bi-arrow-counterclockwise"></i></div>
+                                        <div class="min-w-0 flex-1">
+                                            <h4 class="text-sm font-bold text-slate-800">Pulihkan Data dari Snapshot</h4>
+                                            <p class="mt-0.5 text-xs text-slate-500">Pilih berkas snapshot JSON. Data operasional akan diganti seluruhnya; data master tidak diubah.</p>
+                                        </div>
+                                    </div>
+                                    <input type="file" accept=".json,application/json" class="hidden" ref="restoreFileInput" @change="onRestoreFile" />
+                                    <button class="restore-drop mt-4" type="button" @click="$refs.restoreFileInput.click()">
+                                        <i class="bi bi-file-earmark-arrow-up text-2xl"></i>
+                                        <span class="text-sm font-semibold">{{ master.restore.fileName || 'Pilih file snapshot JSON' }}</span>
+                                        <span class="text-xs text-slate-500">Klik untuk memilih berkas .json hasil unduhan snapshot.</span>
+                                    </button>
+
+                                    <div v-if="master.restore.loading" class="mt-3 text-xs text-slate-500"><i class="bi bi-arrow-repeat"></i> Memeriksa snapshot...</div>
+                                    <p v-if="master.restore.error" class="mt-3 text-xs font-semibold text-rose-600">{{ master.restore.error }}</p>
+
+                                    <div v-if="master.restore.plan.length" class="mt-4 rounded-xl bg-white p-4 ring-1 ring-slate-100">
+                                        <div class="text-xs font-semibold text-slate-700">Rencana pemulihan: {{ master.restore.plan.length }} tabel, {{ restorePlannedRows }} baris.</div>
+                                        <div class="mt-2 flex flex-wrap gap-1.5">
+                                            <span v-for="p in master.restore.plan" :key="p.name" class="rounded-lg bg-slate-100 px-2 py-1 text-[11px] text-slate-600">{{ p.name }}: {{ p.rowCount }}</span>
+                                        </div>
+                                        <ul v-if="master.restore.warnings.length" class="mt-3 list-disc pl-5 text-[11px] text-amber-700">
+                                            <li v-for="(w, i) in master.restore.warnings" :key="i">{{ w }}</li>
+                                        </ul>
+                                    </div>
+
+                                    <div v-if="master.restore.plan.length" class="mt-4 rounded-xl border border-rose-200 bg-rose-50/60 p-4">
+                                        <label class="text-xs font-semibold text-slate-600">Ketik frasa <span class="font-bold text-rose-700">PULIHKAN DATA</span> untuk melanjutkan</label>
+                                        <input v-model="master.restore.phrase" type="text" class="input mt-1 w-full" placeholder="PULIHKAN DATA" autocomplete="off" />
+                                        <p class="mt-2 text-[11px] text-rose-700/80">Saat dipulihkan, data operasional saat ini otomatis diunduh sebagai snapshot lalu diganti. Data master tidak diubah.</p>
+                                        <button class="btn-danger mt-3 w-full" :disabled="master.restore.busy" @click="runRestore">
+                                            <i class="bi bi-arrow-counterclockwise"></i> {{ master.restore.busy ? 'Memulihkan...' : 'Pulihkan Data' }}
+                                        </button>
+                                        <div v-if="master.restore.busy && master.restore.progress.total" class="mt-3">
+                                            <div class="h-2 w-full overflow-hidden rounded-full bg-rose-100">
+                                                <div class="h-full bg-rose-500" :style="{ width: restoreProgressPct + '%' }"></div>
+                                            </div>
+                                            <div class="mt-1 text-[11px] text-slate-600">{{ master.restore.progress.table }} · {{ master.restore.progress.done }} / {{ master.restore.progress.total }}</div>
+                                        </div>
+                                        <p v-if="master.restore.result" class="mt-2 text-xs font-semibold text-emerald-700">Selesai. {{ master.restore.result.totals }} baris dipulihkan ke {{ master.restore.result.tables }} tabel.</p>
+                                    </div>
                                 </div>
                             </div>
 
@@ -4009,6 +4138,15 @@
                         saving: false,
                         downloading: false,
                         downloadScope: 'master',
+                        reset: {
+                            gate: null, counts: null, loading: false, busy: false, error: '', done: null,
+                            password: '', phrase: '', holding: false, holdProgress: 0
+                        },
+                        restore: {
+                            loading: false, busy: false, error: '', fileName: '', payload: null,
+                            sessionId: '', plan: [], warnings: [], currentCounts: null,
+                            phrase: '', chunkSize: 50, progress: { table: '', done: 0, total: 0 }, result: null
+                        },
                         tab: 'masterKegiatan',
                         search: '',
                         rowModal: { open: false, table: '', cardKey: '', title: '', cols: [], disabled: [], mode: 'insert', fields: {}, originalId: 0 },
@@ -4027,6 +4165,7 @@
                             { key: 'bagianSettings', title: 'Pengaturan Bagian', short: 'Pengaturan', desc: 'Aturan Berita Acara untuk Panel Bagian: status peserta yang boleh dibuat BA.', icon: 'bi-file-earmark-check', settings: true },
                             { key: 'admin', title: 'Admin', short: 'Admin', desc: 'Password login dashboard (kolom A) + nama tampilan (kolom B). Tersimpan sebagai hash; ketik password baru untuk mengganti.', cols: ['Password', 'Nama'], table: 'admin', icon: 'bi-shield-lock' },
                             { key: 'downloadDatabase', title: 'Download Database', short: 'Download Database', desc: 'File Excel siap pakai: header ramah, baris judul dibekukan, filter aktif, angka sebagai angka.', icon: 'bi-download', settings: true, download: true },
+                            { key: 'restoreDatabase', title: 'Pulihkan Data', short: 'Pulihkan', desc: 'Pulihkan data operasional dari file snapshot JSON; data master tidak diubah.', icon: 'bi-arrow-counterclockwise', settings: true },
                             { key: 'kelolaUnggahan', title: 'Kelola Unggahan', short: 'Kelola Unggahan', desc: 'Pantau dan reset berkas ACC INHAL & Bukti Bayar agar mahasiswa dapat mengunggah ulang.', icon: 'bi-cloud-arrow-up', settings: true },
                             { key: 'editJadwalBa', title: 'Edit Jadwal/BA', short: 'Edit Jadwal/BA', desc: 'Perbaiki peserta dan sesi BA Pelaksanaan dengan memilih peserta dari pengajuan atau jadwal lain.', icon: 'bi-tools', settings: true }
                         ]
@@ -4575,6 +4714,19 @@
                 },
                 activeMasterCard() {
                     return this.master.cards.find(c => c.key === this.master.tab) || this.master.cards[0];
+                },
+                resetTotalRows() {
+                    const counts = this.master.reset.counts || {};
+                    return Object.keys(counts).reduce((a, k) => a + (Number(counts[k]) || 0), 0);
+                },
+                restorePlannedRows() {
+                    return (this.master.restore.plan || []).reduce((a, p) => a + (Number(p.rowCount) || 0), 0);
+                },
+                restoreProgressPct() {
+                    const p = this.master.restore.progress || {};
+                    const total = Number(p.total) || 0;
+                    if (!total) return 0;
+                    return Math.min(100, Math.round((Number(p.done) || 0) / total * 100));
                 },
                 renameImpactRows() {
                     const impact = (this.master.rename && this.master.rename.impact) || {};
@@ -7528,6 +7680,7 @@
                     this.master.search = '';
                     if (key === 'kelolaUnggahan' && !this.master.uploads.loaded) this.loadUploadMonitor();
                     if (key === 'editJadwalBa' && !this.master.repair.loaded) this.loadBaRepair();
+                    if (key === 'downloadDatabase' || key === 'restoreDatabase') this.refreshResetGate();
                 },
                 async loadUploadMonitor() {
                     this.master.uploads.loading = true;
@@ -7953,6 +8106,269 @@
                         this.master.downloading = false;
                     }
                 },
+                async downloadSnapshot(silent) {
+                    if (this.master.downloading) return false;
+                    this.master.downloading = true;
+                    const r = this.master.restore;
+                    try {
+                        const token = this.session && this.session.token ? this.session.token : '';
+                        const res = await fetch('/api/database-snapshot', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ token: token })
+                        });
+                        const ctype = String(res.headers.get('content-type') || '');
+                        if (!res.ok || ctype.indexOf('application/json') === -1) {
+                            let msg = 'Gagal mengunduh snapshot.';
+                            try { const data = await res.json(); if (data && data.message) msg = data.message; } catch (e) {}
+                            if (isAuthError(msg)) { clearSession(); this.session = null; }
+                            if (silent) r.error = msg; else this.notify(msg, false);
+                            return false;
+                        }
+                        const blob = await res.blob();
+                        const disp = res.headers.get('content-disposition') || '';
+                        const m = disp.match(/filename="([^"]+)"/);
+                        const name = m ? m[1] : 'inhal-semester.json';
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = name;
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        setTimeout(() => URL.revokeObjectURL(url), 2000);
+                        if (!silent) this.notify('Snapshot berhasil diunduh.');
+                        await this.refreshResetGate();
+                        return true;
+                    } catch (e) {
+                        const msg = 'Gagal mengunduh snapshot: ' + e;
+                        if (silent) r.error = msg; else this.notify(msg, false);
+                        return false;
+                    } finally {
+                        this.master.downloading = false;
+                    }
+                },
+                async refreshResetGate() {
+                    const r = this.master.reset;
+                    r.loading = true;
+                    try {
+                        const res = await this.run('resetSemester', { dryRun: true });
+                        if (res && res.success) {
+                            r.gate = res.gate || null;
+                            r.counts = res.counts || null;
+                        } else {
+                            r.error = (res && res.message) || 'Gagal memeriksa status backup.';
+                        }
+                        return r.gate;
+                    } catch (e) {
+                        r.error = String(e);
+                        return r.gate;
+                    } finally {
+                        r.loading = false;
+                    }
+                },
+                _resetHoldClear() {
+                    const r = this.master.reset;
+                    r.holding = false;
+                    if (r._raf) { cancelAnimationFrame(r._raf); r._raf = null; }
+                    if (this._resetVisHandler) {
+                        document.removeEventListener('visibilitychange', this._resetVisHandler);
+                        this._resetVisHandler = null;
+                    }
+                },
+                startResetHold(e) {
+                    const r = this.master.reset;
+                    if (r.busy || r.holding) return;
+                    if (!(r.gate && r.gate.ok)) { this.notify((r.gate && r.gate.reason) || 'Unduh backup penuh terlebih dahulu.', false); return; }
+                    if (!String(r.password || '').trim()) { this.notify('Isi password admin terlebih dahulu.', false); return; }
+                    if (String(r.phrase || '').trim() !== 'HAPUS DATA') { this.notify('Ketik frasa HAPUS DATA dengan benar.', false); return; }
+                    if (e && e.pointerType === 'mouse' && typeof e.button === 'number' && e.button !== 0) return;
+                    r._pointerId = e && e.pointerId != null ? e.pointerId : null;
+                    r._startX = e ? e.clientX : 0;
+                    r._startY = e ? e.clientY : 0;
+                    if (e && e.currentTarget && e.currentTarget.setPointerCapture && r._pointerId != null) {
+                        try { e.currentTarget.setPointerCapture(r._pointerId); } catch (err) {}
+                    }
+                    r.error = '';
+                    r.holding = true;
+                    r.holdProgress = 0;
+                    r._startTs = performance.now();
+                    this._resetVisHandler = () => { if (document.hidden) this.cancelResetHold(); };
+                    document.addEventListener('visibilitychange', this._resetVisHandler);
+                    const step = (ts) => {
+                        if (!r.holding) return;
+                        const pct = Math.min(100, ((ts - r._startTs) / 3000) * 100);
+                        r.holdProgress = pct;
+                        if (pct >= 100) {
+                            this._resetHoldClear();
+                            r.holdProgress = 100;
+                            this.performReset();
+                            return;
+                        }
+                        r._raf = requestAnimationFrame(step);
+                    };
+                    r._raf = requestAnimationFrame(step);
+                },
+                startResetHoldKeyboard(e) {
+                    if (e && e.repeat) return;
+                    this.startResetHold(null);
+                },
+                onResetHoldMove(e) {
+                    const r = this.master.reset;
+                    if (!r.holding) return;
+                    if (Math.abs(e.clientX - r._startX) > 12 || Math.abs(e.clientY - r._startY) > 12) this.cancelResetHold(e);
+                },
+                onResetHoldEnd(e) {
+                    const r = this.master.reset;
+                    if (!r.holding) return;
+                    if (e && r._pointerId != null && e.pointerId != null && e.pointerId !== r._pointerId) return;
+                    this.cancelResetHold(e);
+                },
+                cancelResetHold(e) {
+                    const r = this.master.reset;
+                    if (e && r._pointerId != null && e.pointerId != null && e.pointerId !== r._pointerId) return;
+                    if (!r.holding) return;
+                    this._resetHoldClear();
+                    r.holdProgress = 0;
+                },
+                async performReset() {
+                    const r = this.master.reset;
+                    if (r.busy) return;
+                    r.busy = true;
+                    r.error = '';
+                    r.done = null;
+                    try {
+                        const res = await this.run('resetSemester', { password: r.password, phrase: r.phrase });
+                        if (!res || !res.success) {
+                            r.error = (res && res.message) || 'Gagal menghapus data.';
+                            this.notify(r.error, false);
+                            return;
+                        }
+                        r.done = res;
+                        r.password = '';
+                        r.phrase = '';
+                        r.holdProgress = 0;
+                        this.notify('Data operasional berhasil dihapus.');
+                        clearBootstrapCache();
+                        await this.loadMaster();
+                        await this.refreshResetGate();
+                    } catch (e) {
+                        r.error = String(e);
+                        this.notify('Gagal: ' + e, false);
+                    } finally {
+                        r.busy = false;
+                    }
+                },
+                async onRestoreFile(e) {
+                    const input = e && e.target;
+                    const file = input && input.files && input.files[0];
+                    if (input) input.value = '';
+                    const r = this.master.restore;
+                    r.error = '';
+                    r.result = null;
+                    r.plan = [];
+                    r.sessionId = '';
+                    r.fileName = '';
+                    r.payload = null;
+                    if (!file) return;
+                    try {
+                        const text = await file.text();
+                        let snap;
+                        try { snap = JSON.parse(text); } catch (err) { r.error = 'File bukan JSON yang valid.'; return; }
+                        if (!snap || snap.format !== 'inhal-semester-snapshot') { r.error = 'Format snapshot tidak dikenali.'; return; }
+                        const tables = (Array.isArray(snap.tables) ? snap.tables : [])
+                            .filter((t) => t && typeof t === 'object')
+                            .map((t) => ({
+                                name: String(t.name || ''),
+                                columns: Array.isArray(t.columns) ? t.columns.map(String) : [],
+                                rowCount: Array.isArray(t.rows) ? t.rows.length : (Number(t.rowCount) || 0),
+                                rows: Array.isArray(t.rows) ? t.rows : []
+                            }));
+                        if (!tables.length) { r.error = 'Snapshot tidak memuat tabel data.'; return; }
+                        r.fileName = file.name;
+                        r.payload = { format: snap.format, version: snap.version, createdAt: snap.createdAt, checksum: snap.checksum, tables: tables };
+                        await this.restorePrepare();
+                    } catch (err) {
+                        r.error = 'Gagal membaca file: ' + err;
+                    }
+                },
+                async restorePrepare() {
+                    const r = this.master.restore;
+                    if (!r.payload) return;
+                    r.loading = true;
+                    r.error = '';
+                    r.result = null;
+                    try {
+                        const meta = {
+                            format: r.payload.format,
+                            version: r.payload.version,
+                            createdAt: r.payload.createdAt,
+                            checksum: r.payload.checksum,
+                            tables: r.payload.tables.map((t) => ({ name: t.name, columns: t.columns, rowCount: t.rowCount }))
+                        };
+                        const res = await this.run('restorePrepare', meta);
+                        if (!res || !res.success) {
+                            r.error = (res && res.message) || 'Gagal memeriksa snapshot.';
+                            r.plan = [];
+                            r.sessionId = '';
+                            return;
+                        }
+                        r.sessionId = res.sessionId || '';
+                        r.plan = res.plan || [];
+                        r.warnings = res.warnings || [];
+                        r.currentCounts = res.currentCounts || null;
+                    } catch (e) {
+                        r.error = String(e);
+                        r.plan = [];
+                    } finally {
+                        r.loading = false;
+                    }
+                },
+                async runRestore() {
+                    const r = this.master.restore;
+                    if (r.busy || !r.payload || !r.sessionId) return;
+                    if (String(r.phrase || '').trim() !== 'PULIHKAN DATA') {
+                        this.notify('Ketik frasa PULIHKAN DATA dengan benar.', false);
+                        return;
+                    }
+                    r.busy = true;
+                    r.error = '';
+                    r.result = null;
+                    r.progress = { table: '', done: 0, total: r.payload.tables.reduce((a, t) => a + (t.rows ? t.rows.length : 0), 0) };
+                    try {
+                        const ok = await this.downloadSnapshot(true);
+                        if (!ok) { r.error = 'Gagal menyiapkan snapshot otomatis sebelum restore.'; return; }
+                        const begin = await this.run('restoreBegin', { sessionId: r.sessionId, phrase: r.phrase });
+                        if (!begin || !begin.success) { r.error = (begin && begin.message) || 'Gagal memulai restore.'; return; }
+                        let done = 0;
+                        for (const t of r.payload.tables) {
+                            r.progress.table = t.name;
+                            const rows = t.rows || [];
+                            for (let i = 0; i < rows.length; i += r.chunkSize) {
+                                const chunk = rows.slice(i, i + r.chunkSize);
+                                const out = await this.run('restoreRows', { sessionId: r.sessionId, table: t.name, rows: chunk });
+                                if (!out || !out.success) { r.error = (out && out.message) || ('Gagal memulihkan tabel ' + t.name); return; }
+                                done += chunk.length;
+                                r.progress.done = done;
+                            }
+                        }
+                        const fin = await this.run('restoreFinish', { sessionId: r.sessionId });
+                        if (!fin || !fin.success) { r.error = (fin && fin.message) || 'Gagal menyelesaikan restore.'; return; }
+                        r.result = fin;
+                        r.sessionId = '';
+                        r.phrase = '';
+                        r.progress.table = '';
+                        this.notify('Data operasional berhasil dipulihkan.');
+                        clearBootstrapCache();
+                        await this.loadMaster();
+                        await this.refreshResetGate();
+                    } catch (e) {
+                        r.error = String(e);
+                        this.notify('Gagal restore: ' + e, false);
+                    } finally {
+                        r.busy = false;
+                    }
+                },
                 openMasterRow(cardKey, row) {
                     const card = this.master.cards.find((c) => c.key === cardKey);
                     if (!card) return;
@@ -8276,6 +8692,7 @@
             unmounted() {
                 if (this._onKeydown) document.removeEventListener('keydown', this._onKeydown);
                 if (this._onHashchange) window.removeEventListener('hashchange', this._onHashchange);
+                if (this._resetHoldClear) this._resetHoldClear();
             }
         });
         if (window.DosenPicker) window.DosenPicker.install(app);

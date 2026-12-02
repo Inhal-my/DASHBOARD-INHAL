@@ -7,6 +7,7 @@ import { dispatchRpc } from './rpc.js';
 import { getUpload, base64ToBytes, decodeBase64Size } from './uploads.js';
 import { getSession } from './session.js';
 import { exportDatabase } from './databaseExport.js';
+import { exportSnapshot } from './semesterSnapshot.js';
 import { BackupWorkflow } from './backup/workflow.js';
 import { logEvent, logError } from './obs/log.js';
 import { writeAuditLog } from './audit.js';
@@ -177,6 +178,14 @@ app.post('/api/database-export', async (c) => {
   let body = {};
   try { body = await c.req.json(); } catch (e) { body = {}; }
   const result = await exportDatabase(c.env.DB, body.token, body.scope);
+  if (result.json) return c.json(result.json, result.status);
+  return new Response(result.body, { status: result.status, headers: result.headers });
+});
+
+app.post('/api/database-snapshot', async (c) => {
+  let body = {};
+  try { body = await c.req.json(); } catch (e) { body = {}; }
+  const result = await exportSnapshot(c.env.DB, body.token);
   if (result.json) return c.json(result.json, result.status);
   return new Response(result.body, { status: result.status, headers: result.headers });
 });
