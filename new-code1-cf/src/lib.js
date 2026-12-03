@@ -65,7 +65,7 @@ export function buildPengajuanKey(formData) {
     if (first) tanggal = norm(first.tanggal);
   }
   const detail = parts.filter(Boolean).sort().join(' && ');
-  return [npm, jenis, detail, tanggal].join('||');
+  return [npm, jenis, norm(formData.blok), detail, tanggal].join('||');
 }
 
 export function storedKeyFromDetails(pengajuan, details) {
@@ -83,7 +83,7 @@ export function storedKeyFromDetails(pengajuan, details) {
     if (!tanggal) tanggal = norm(d.tanggal_pelaksanaan);
   });
   const detail = detailParts.filter(Boolean).sort().join(' && ');
-  return [npm, jenis, detail, tanggal].join('||');
+  return [npm, jenis, norm(pengajuan.blok), detail, tanggal].join('||');
 }
 
 export function buildDetailKegiatanRows(formData, idPengajuan, bagianMap, nowIso) {

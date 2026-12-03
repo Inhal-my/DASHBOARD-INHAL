@@ -81,6 +81,16 @@ describe('POST /api/pengajuan', () => {
     expect((await res.json()).message).toBe('Data identik sudah pernah diajukan. Silakan cek status pengajuan Anda.');
   });
 
+  it('allows the same ujian pilihan/tanggal in a different blok', async () => {
+    const first = await post(validBody);
+    expect(first.status).toBe(200);
+    const res = await post({ ...validBody, blok: 'Pancasila' });
+    expect(res.status).toBe(200);
+    expect((await res.json()).success).toBe(true);
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM pengajuan WHERE npm = ?1').bind('2201010001').first();
+    expect(n.n).toBe(2);
+  });
+
   it('mengisi Detail KKD/SGD kosong dengan Inhal', async () => {
     const res = await post({
       npm: '2201010002', namaLengkap: 'Budi', email: 'budi@contoh.com', noHp: '08123456780',
@@ -210,7 +220,7 @@ describe('POST /api/pengajuan', () => {
   it('enforces the unique form_key atomically when the pre-check misses', async () => {
     await env.DB.prepare(
       "INSERT INTO pengajuan (timestamp,id_pengajuan,form_key,npm,nama_lengkap,jenis_kegiatan,status) " +
-      "VALUES ('2026-09-10T08:00:00','INHAL-seed','2201010001||ujian||uas||2026-09-20','2201010001','Aisyah','Ujian','Menunggu')"
+      "VALUES ('2026-09-10T08:00:00','INHAL-seed','2201010001||ujian||a||uas||2026-09-20','2201010001','Aisyah','Ujian','Menunggu')"
     ).run();
     const res = await post(validBody);
     expect(res.status).toBe(400);

@@ -63,7 +63,7 @@ export async function getBagianMap(db) {
 
 export async function findDuplicatePengajuan(db, formKey) {
   if (!formKey) return false;
-  const { results: pengajuans } = await db.prepare('SELECT id_pengajuan, npm, jenis_kegiatan FROM pengajuan').all();
+  const { results: pengajuans } = await db.prepare('SELECT id_pengajuan, npm, jenis_kegiatan, blok FROM pengajuan').all();
   const { results: details } = await db.prepare('SELECT id_pengajuan, pilihan, detail, tanggal_pelaksanaan FROM detail_kegiatan').all();
   const byId = new Map();
   for (const d of details || []) {

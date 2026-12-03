@@ -27,42 +27,58 @@ describe('norm & validators', () => {
 
 describe('buildPengajuanKey', () => {
   it('builds key for Ujian', () => {
-    expect(buildPengajuanKey({ npm: '1', jenisKegiatan: 'Ujian', detailKegiatan: 'UAS', tanggalKegiatan: '2026-09-20' }))
-      .toBe('1||ujian||uas||2026-09-20');
+    expect(buildPengajuanKey({ npm: '1', blok: 'A', jenisKegiatan: 'Ujian', detailKegiatan: 'UAS', tanggalKegiatan: '2026-09-20' }))
+      .toBe('1||ujian||a||uas||2026-09-20');
+  });
+  it('distinguishes the same ujian in different blok', () => {
+    const base = { npm: '1', jenisKegiatan: 'Ujian', detailKegiatan: 'UTS', tanggalKegiatan: '2026-11-28' };
+    const pancasila = buildPengajuanKey({ ...base, blok: 'Pancasila' });
+    const agama = buildPengajuanKey({ ...base, blok: 'Pendidikan Agama' });
+    expect(pancasila).toBe('1||ujian||pancasila||uts||2026-11-28');
+    expect(agama).toBe('1||ujian||pendidikan agama||uts||2026-11-28');
+    expect(pancasila).not.toBe(agama);
   });
   it('builds key for Praktikum from every filled row', () => {
-    const form = { npm: '1', jenisKegiatan: 'Praktikum', praktikum: [
+    const form = { npm: '1', blok: 'A', jenisKegiatan: 'Praktikum', praktikum: [
       { lab: 'Lab B', kegiatanLab: 'X', tanggal: '2026-09-21' },
       { lab: 'Lab A', kegiatanLab: 'Y', tanggal: '2026-09-20' }
     ] };
-    expect(buildPengajuanKey(form)).toBe('1||praktikum||lab a | y && lab b | x||2026-09-21');
+    expect(buildPengajuanKey(form)).toBe('1||praktikum||a||lab a | y && lab b | x||2026-09-21');
   });
   it('treats blank praktikum rows as absent', () => {
-    const form = { npm: '1', jenisKegiatan: 'Praktikum', praktikum: [
+    const form = { npm: '1', blok: 'A', jenisKegiatan: 'Praktikum', praktikum: [
       { lab: '', kegiatanLab: '', tanggal: '' },
       { lab: 'Lab A', kegiatanLab: 'Y', tanggal: '2026-09-20' }
     ] };
-    expect(buildPengajuanKey(form)).toBe('1||praktikum||lab a | y||2026-09-20');
+    expect(buildPengajuanKey(form)).toBe('1||praktikum||a||lab a | y||2026-09-20');
   });
 });
 
 describe('storedKeyFromDetails', () => {
   it('matches form key semantics for Ujian', () => {
     const key = storedKeyFromDetails(
-      { npm: '1', jenis_kegiatan: 'Ujian' },
+      { npm: '1', blok: 'A', jenis_kegiatan: 'Ujian' },
       [{ pilihan: 'UAS', detail: '', tanggal_pelaksanaan: '2026-09-20' }]
     );
-    expect(key).toBe('1||ujian||uas||2026-09-20');
+    expect(key).toBe('1||ujian||a||uas||2026-09-20');
   });
   it('matches a multi-row Praktikum key regardless of row order', () => {
     const key = storedKeyFromDetails(
-      { npm: '1', jenis_kegiatan: 'Praktikum' },
+      { npm: '1', blok: 'A', jenis_kegiatan: 'Praktikum' },
       [
         { pilihan: 'Lab A', detail: 'Y', tanggal_pelaksanaan: '2026-09-20' },
         { pilihan: 'Lab B', detail: 'X', tanggal_pelaksanaan: '2026-09-21' }
       ]
     );
-    expect(key).toBe('1||praktikum||lab a | y && lab b | x||2026-09-20');
+    expect(key).toBe('1||praktikum||a||lab a | y && lab b | x||2026-09-20');
+  });
+  it('includes blok so different blocks do not collide', () => {
+    const details = [{ pilihan: 'UTS', detail: 'Inhal', tanggal_pelaksanaan: '2026-11-28' }];
+    const pancasila = storedKeyFromDetails({ npm: '1', blok: 'Pancasila', jenis_kegiatan: 'Ujian' }, details);
+    const agama = storedKeyFromDetails({ npm: '1', blok: 'Pendidikan Agama', jenis_kegiatan: 'Ujian' }, details);
+    expect(pancasila).toBe('1||ujian||pancasila||uts||2026-11-28');
+    expect(agama).toBe('1||ujian||pendidikan agama||uts||2026-11-28');
+    expect(pancasila).not.toBe(agama);
   });
 });
 
