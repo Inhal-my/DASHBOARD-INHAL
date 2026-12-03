@@ -1,6 +1,7 @@
 import { requireAdmin } from '../session.js';
 import { isVerifikator, VERIFIKATOR_DENIED } from '../policy.js';
 import { resolveBagianFor } from '../read/common.js';
+import { storedKeyFromDetails } from '../lib.js';
 import { sendApprovalEmail, sendFinalPdfEmails, sendRejectionPdfEmail } from './email.js';
 import { resolveTagihan } from '../tagihan.js';
 import { isManualAccEnabled } from '../settings.js';
@@ -35,14 +36,45 @@ async function nextSuratNumberYearly(db, type) {
   const year = new Date().getFullYear();
   const romanMonth = getRomanMonth(new Date().getMonth() + 1);
   const ts = nowIso();
+  const { results } = await db.prepare(
+    "SELECT nomor_surat FROM pengajuan WHERE nomor_surat IS NOT NULL AND nomor_surat <> '' AND nomor_surat LIKE ?1"
+  ).bind('%/' + t + '/FKIK-UMSU/%/' + year).all();
+  let issuedMax = 0;
+  for (const r of results || []) {
+    const m = /^\s*(\d+)\s*\//.exec(String(r.nomor_surat || ''));
+    if (!m) continue;
+    const n = Number(m[1]);
+    if (Number.isFinite(n) && n > issuedMax) issuedMax = n;
+  }
   const row = await db.prepare(
-    'INSERT INTO nomor_surat (type, tahun, last_number, updated_at) VALUES (?1, ?2, 1, ?3) ' +
-    'ON CONFLICT(type, tahun) DO UPDATE SET last_number = nomor_surat.last_number + 1, updated_at = excluded.updated_at ' +
+    'INSERT INTO nomor_surat (type, tahun, last_number, updated_at) VALUES (?1, ?2, ?3 + 1, ?4) ' +
+    'ON CONFLICT(type, tahun) DO UPDATE SET last_number = MAX(nomor_surat.last_number, ?3) + 1, updated_at = excluded.updated_at ' +
     'RETURNING last_number'
-  ).bind(t, String(year), ts).first();
+  ).bind(t, String(year), issuedMax, ts).first();
   const nextNum = Number(row && row.last_number) || 1;
   const seq = String(nextNum).padStart(3, '0');
   return seq + '/' + t + '/FKIK-UMSU/' + romanMonth + '/' + year;
+}
+
+async function recomputePengajuanFormKey(db, idPengajuan) {
+  const p = await db.prepare(
+    'SELECT npm, jenis_kegiatan, blok FROM pengajuan WHERE id_pengajuan = ?1'
+  ).bind(idPengajuan).first();
+  if (!p) return { ok: false, conflict: false };
+  const { results } = await db.prepare(
+    'SELECT pilihan, detail, tanggal_pelaksanaan FROM detail_kegiatan WHERE id_pengajuan = ?1 ORDER BY id ASC'
+  ).bind(idPengajuan).all();
+  const formKey = storedKeyFromDetails(p, results || []);
+  try {
+    await db.prepare('UPDATE pengajuan SET form_key = ?1 WHERE id_pengajuan = ?2').bind(formKey, idPengajuan).run();
+    return { ok: true, conflict: false, formKey };
+  } catch (e) {
+    if (/UNIQUE/i.test(String(e && e.message))) {
+      await db.prepare('UPDATE pengajuan SET form_key = NULL WHERE id_pengajuan = ?1').bind(idPengajuan).run();
+      return { ok: true, conflict: true, formKey: '' };
+    }
+    throw e;
+  }
 }
 
 async function findOverrideBiayaRows(db, idPengajuan) {
@@ -141,6 +173,10 @@ export async function updatePengajuanFields(db, idPengajuan, payload, ctx) {
     });
   }
 
+  if (p.blok !== undefined || p.jenisKegiatan !== undefined) {
+    await recomputePengajuanFormKey(db, id);
+  }
+
   let biayaMessage = '';
   if (p.biaya !== undefined) {
     const biayaResult = await upsertBiayaCheckData(db, id, p.biaya, existing);
@@ -190,6 +226,7 @@ export async function updateDetailKegiatan(db, idPengajuan, index, payload, ctx)
     if (!cols.includes('bagian')) { cols.push('bagian'); vals.push(bagian); }
   }
 
+  let formKeyWarning = '';
   if (cols.length) {
     const assignments = cols.map((c, i) => c + ' = ?' + (i + 1)).join(', ');
     await db.prepare('UPDATE detail_kegiatan SET ' + assignments + ' WHERE id = ?' + (vals.length + 1)).bind(...vals, rowId).run();
@@ -202,8 +239,10 @@ export async function updateDetailKegiatan(db, idPengajuan, index, payload, ctx)
       detail: JSON.stringify(Object.assign({ idPengajuan: id, index: index }, logged)),
       alasan: 'Pemeliharaan data admin'
     });
+    const rec = await recomputePengajuanFormKey(db, id);
+    if (rec.conflict) formKeyWarning = ' Catatan: kunci unik pengajuan bentrok dengan data lain; kunci unik dikosongkan.';
   }
-  return { success: true, message: 'Detail kegiatan diperbarui.' };
+  return { success: true, message: 'Detail kegiatan diperbarui.' + formKeyWarning };
 }
 
 export async function deleteDetailKegiatan(db, idPengajuan, index, ctx) {
@@ -220,7 +259,11 @@ export async function deleteDetailKegiatan(db, idPengajuan, index, ctx) {
     detail: JSON.stringify(Object.assign({ idPengajuan: id, index: index }, row || {})),
     alasan: 'Pemeliharaan data admin'
   });
-  return { success: true, message: 'Detail kegiatan dihapus.' };
+  const rec = await recomputePengajuanFormKey(db, id);
+  const formKeyWarning = rec.conflict
+    ? ' Catatan: kunci unik pengajuan bentrok dengan data lain; kunci unik dikosongkan.'
+    : '';
+  return { success: true, message: 'Detail kegiatan dihapus.' + formKeyWarning };
 }
 
 export async function updatePengajuanStatus(db, idPengajuan, newStatus, catatan, actorEmail, ctx, gratis) {
@@ -313,9 +356,12 @@ export async function updatePengajuanStatus(db, idPengajuan, newStatus, catatan,
   }
   const autoFinal = effectiveStatus === 'ACC' && settledAtApproval
     && (gratisFlag ? !str(existing.link_final) : changesStatus);
+  const isRejection = status === 'Ditolak' || status === 'Dibatalkan';
+  const wasRejection = prevStatus === 'Ditolak' || prevStatus === 'Dibatalkan';
   let nomorSurat = str(existing.nomor_surat);
   const sets = ['status = ?1', 'updated_at = ?2'];
   const vals = [effectiveStatus, ts];
+  if (isRejection && !wasRejection) sets.push('form_key = NULL');
   if (catatanVal !== '') { sets.push('catatan_admin = ?' + (vals.length + 1)); vals.push(catatanVal); }
   if (gratisAtApproval && paymentStatus !== 'gratis' && paymentStatus !== 'valid') {
     sets.push('status_pembayaran = ?' + (vals.length + 1));
@@ -369,8 +415,6 @@ export async function updatePengajuanStatus(db, idPengajuan, newStatus, catatan,
   }
 
   let notification = null;
-  const isRejection = status === 'Ditolak' || status === 'Dibatalkan';
-  const wasRejection = prevStatus === 'Ditolak' || prevStatus === 'Dibatalkan';
   const transitionToRejection = isRejection && !wasRejection && str(existing.sumber) !== 'Manual';
   if (transitionToRejection) {
     try {

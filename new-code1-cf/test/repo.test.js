@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { env } from 'cloudflare:test';
 import { getMasterOptions, getBuktiMode, getStudentNameByNpm, getBagianMap, findDuplicatePengajuan, getMahasiswaByNpm, getDosenOptions, getBagianStaffList } from '../src/repo.js';
+import { storedKeyFromDetails } from '../src/lib.js';
 
 describe('repo reads', () => {
   it('returns master options by kategori (case-insensitive)', async () => {
@@ -24,6 +25,25 @@ describe('repo reads', () => {
   });
   it('detects no duplicate initially', async () => {
     expect(await findDuplicatePengajuan(env.DB, '1||ujian||uas||2026-09-20')).toBe(false);
+  });
+  it('ignores Ditolak/Dibatalkan but still blocks active submissions', async () => {
+    await env.DB.prepare(
+      "INSERT INTO pengajuan (timestamp,id_pengajuan,npm,nama_lengkap,jenis_kegiatan,blok,status) " +
+      "VALUES ('2026-09-10T08:00:00','INHAL-dup','2201010001','Aisyah','SGD','A','Ditolak')"
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO detail_kegiatan (timestamp,id_pengajuan,jenis_kegiatan,pilihan,detail,tanggal_pelaksanaan,bagian) " +
+      "VALUES ('2026-09-10T08:00:00','INHAL-dup','SGD','SGD 1','','2026-09-20','')"
+    ).run();
+    const key = storedKeyFromDetails(
+      { npm: '2201010001', jenis_kegiatan: 'SGD', blok: 'A' },
+      [{ pilihan: 'SGD 1', detail: '', tanggal_pelaksanaan: '2026-09-20' }]
+    );
+    expect(await findDuplicatePengajuan(env.DB, key)).toBe(false);
+    await env.DB.prepare("UPDATE pengajuan SET status = 'Dibatalkan' WHERE id_pengajuan = 'INHAL-dup'").run();
+    expect(await findDuplicatePengajuan(env.DB, key)).toBe(false);
+    await env.DB.prepare("UPDATE pengajuan SET status = 'Menunggu' WHERE id_pengajuan = 'INHAL-dup'").run();
+    expect(await findDuplicatePengajuan(env.DB, key)).toBe(true);
   });
   it('returns a mahasiswa record by npm', async () => {
     const m = await getMahasiswaByNpm(env.DB, '2201010001');

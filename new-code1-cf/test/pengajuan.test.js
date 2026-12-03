@@ -81,6 +81,20 @@ describe('POST /api/pengajuan', () => {
     expect((await res.json()).message).toBe('Data identik sudah pernah diajukan. Silakan cek status pengajuan Anda.');
   });
 
+  it('allows resubmission after the previous pengajuan was rejected', async () => {
+    const first = await post(validBody);
+    expect(first.status).toBe(200);
+    const id = (await first.json()).idPengajuan;
+    await env.DB.prepare(
+      "UPDATE pengajuan SET status = 'Ditolak', form_key = NULL WHERE id_pengajuan = ?1"
+    ).bind(id).run();
+    const res = await post(validBody);
+    expect(res.status).toBe(200);
+    expect((await res.json()).success).toBe(true);
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM pengajuan WHERE npm = ?1').bind('2201010001').first();
+    expect(n.n).toBe(2);
+  });
+
   it('allows the same ujian pilihan/tanggal in a different blok', async () => {
     const first = await post(validBody);
     expect(first.status).toBe(200);

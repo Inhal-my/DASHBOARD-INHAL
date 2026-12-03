@@ -170,6 +170,14 @@ function buildSql(specs) {
     const rows = mapRecords(spec.records, spec.columnMap);
     parts.push(...buildInsertStatements(spec.table, columns, rows));
   }
+  // Counter nomor surat di sheet bisa tertinggal dari nomor yang sudah terbit.
+  // Naikkan ke nomor tertinggi yang benar-benar dipakai agar tidak terbit ganda.
+  parts.push(
+    `UPDATE nomor_surat AS ns SET last_number = MAX(ns.last_number, COALESCE((` +
+    `SELECT MAX(CAST(substr(p.nomor_surat, 1, instr(p.nomor_surat, '/') - 1) AS INTEGER)) ` +
+    `FROM pengajuan p WHERE p.nomor_surat IS NOT NULL AND p.nomor_surat <> '' ` +
+    `AND p.nomor_surat LIKE '%/' || ns.type || '/FKIK-UMSU/%/' || ns.tahun), 0));`
+  );
   parts.push('PRAGMA foreign_keys = ON;');
   return parts.join('\n') + '\n';
 }

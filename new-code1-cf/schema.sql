@@ -70,6 +70,7 @@ CREATE TABLE pembayaran_revisi (
 CREATE INDEX idx_pembayaran_revisi_pengajuan ON pembayaran_revisi(id_pengajuan, revision);
 CREATE INDEX idx_pengajuan_npm ON pengajuan(npm);
 CREATE UNIQUE INDEX idx_pengajuan_form_key ON pengajuan(form_key);
+CREATE UNIQUE INDEX idx_pengajuan_nomor_surat_unique ON pengajuan(nomor_surat) WHERE nomor_surat IS NOT NULL AND nomor_surat <> '';
 CREATE INDEX idx_detail_pengajuan ON detail_kegiatan(id_pengajuan);
 CREATE INDEX idx_history_pengajuan ON status_history(id_pengajuan);
 CREATE INDEX idx_history_timestamp ON status_history(timestamp);

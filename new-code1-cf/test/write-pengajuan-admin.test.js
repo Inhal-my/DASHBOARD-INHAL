@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { env } from 'cloudflare:test';
 import { createSession } from '../src/session.js';
+import { storedKeyFromDetails } from '../src/lib.js';
 import {
   updatePengajuanFields, updateDetailKegiatan, deleteDetailKegiatan,
   updatePengajuanStatus, deletePengajuanAdmin, updateCheckDataPartial, resetUploadBukti
@@ -417,6 +418,62 @@ describe('pengajuan admin status and delete', () => {
     expect(first.nomorSurat).not.toBe(second.nomorSurat);
     const numbers = [first.nomorSurat, second.nomorSurat].map((s) => parseInt(s.slice(0, 3), 10)).sort((a, b) => a - b);
     expect(numbers).toEqual([1, 2]);
+  });
+
+  it('clears form_key when a pengajuan is rejected so it can be resubmitted', async () => {
+    await seedPengajuan({ status: 'Menunggu', sumber: 'Manual' });
+    await env.DB.prepare("UPDATE pengajuan SET form_key = 'kunci-lama' WHERE id_pengajuan = 'INHAL-1'").run();
+    const ctx = await adminCtx();
+    const res = await updatePengajuanStatus(env.DB, 'INHAL-1', 'Ditolak', 'Berkas kurang', '', ctx);
+    expect(res.success).toBe(true);
+    const row = await env.DB.prepare("SELECT status, form_key FROM pengajuan WHERE id_pengajuan = 'INHAL-1'").first();
+    expect(row.status).toBe('Ditolak');
+    expect(row.form_key).toBeNull();
+  });
+
+  it('recomputes form_key when a detail row is edited', async () => {
+    await seedPengajuan({ status: 'Menunggu' });
+    await seedDetail('SGD', 'SGD 1', '');
+    await env.DB.prepare("UPDATE pengajuan SET form_key = 'basi' WHERE id_pengajuan = 'INHAL-1'").run();
+    const ctx = await adminCtx();
+    const res = await updateDetailKegiatan(env.DB, 'INHAL-1', 0, { pilihan: 'SGD 2' }, ctx);
+    expect(res.success).toBe(true);
+    const row = await env.DB.prepare("SELECT form_key FROM pengajuan WHERE id_pengajuan = 'INHAL-1'").first();
+    expect(row.form_key).toBe(storedKeyFromDetails(
+      { npm: '2201010001', jenis_kegiatan: 'SGD', blok: 'A' },
+      [{ pilihan: 'SGD 2', detail: '', tanggal_pelaksanaan: '2026-09-20' }]
+    ));
+  });
+
+  it('recomputes form_key when a detail row is deleted', async () => {
+    await seedPengajuan({ status: 'Menunggu' });
+    await seedDetail('SGD', 'SGD 1', '');
+    await env.DB.prepare("UPDATE pengajuan SET form_key = 'basi' WHERE id_pengajuan = 'INHAL-1'").run();
+    const ctx = await adminCtx();
+    const res = await deleteDetailKegiatan(env.DB, 'INHAL-1', 0, ctx);
+    expect(res.success).toBe(true);
+    const row = await env.DB.prepare("SELECT form_key FROM pengajuan WHERE id_pengajuan = 'INHAL-1'").first();
+    expect(row.form_key).toBe(storedKeyFromDetails(
+      { npm: '2201010001', jenis_kegiatan: 'SGD', blok: 'A' },
+      []
+    ));
+  });
+
+  it('skips numbers already issued above a stale counter', async () => {
+    await seedPengajuan();
+    await seedManualAcc();
+    const year = new Date().getFullYear();
+    await env.DB.prepare(
+      "INSERT INTO pengajuan (timestamp,id_pengajuan,npm,nama_lengkap,jenis_kegiatan,status,nomor_surat,sumber) " +
+      "VALUES ('2026-01-01T00:00:00','INHAL-old','2201010002','Budi','Ujian','ACC',?1,'Manual')"
+    ).bind('361/INHAL/FKIK-UMSU/XII/' + year).run();
+    await env.DB.prepare(
+      'INSERT INTO nomor_surat (type, tahun, last_number, updated_at) VALUES (?1,?2,?3,?4)'
+    ).bind('INHAL', String(year), 344, '2026-01-01T00:00:00').run();
+    const ctx = await adminCtx();
+    const res = await updatePengajuanStatus(env.DB, 'INHAL-1', 'ACC', 'ok', '', ctx);
+    expect(res.success).toBe(true);
+    expect(res.nomorSurat).toMatch(new RegExp('^362/INHAL/FKIK-UMSU/[IVX]+/' + year + '$'));
   });
 
   it('rejects Ditolak/Dibatalkan without catatan', async () => {
