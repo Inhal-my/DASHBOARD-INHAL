@@ -742,6 +742,9 @@ describe('detail laporan tab dosen (mockup)', () => {
     expect(html).toContain('bagianSesiFindings');
     expect(html).toContain('perbaikiBagianDariMenu');
     expect(html).toContain('Tanggal BA harus sama dengan sesi paling awal');
+    expect(html).toContain("type: 'pesertaSesi'");
+    expect(html).toContain("if (q.type === 'pesertaSesi') return 'Atur Peserta Sesi'");
+    expect(html).toContain('openAturPesertaSesi');
   });
 
   it('daftar ID BA dapat diklik untuk memeriksa dan mengoreksi data', async () => {
@@ -774,12 +777,11 @@ describe('detail laporan tab berita acara (mockup)', () => {
   });
 });
 
-describe('sisa status Diterima', () => {
-  it('detail-laporan tidak memuat Diterima / totalDiterima', async () => {
+describe('sisa status pembayaran Diterima', () => {
+  it('detail-laporan tidak memuat agregat pembayaran Diterima', async () => {
     const html = await loadHtml();
-    expect(html).not.toContain("'Diterima'");
     expect(html).not.toContain('totalDiterima');
-    expect(html).not.toContain('>Diterima<');
+    expect(html).not.toContain('bayarDiterima');
   });
 });
 

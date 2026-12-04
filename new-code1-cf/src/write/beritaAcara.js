@@ -457,6 +457,59 @@ async function buildSesiSyncStmts(db, peserta, sesi, fallback) {
   return stmts;
 }
 
+// Lengkapi roster peserta per sesi untuk BA baru/multi-sesi. Sesi yang sudah
+// diatur manual tidak ditimpa; sesi hasil backfill dilengkapi tanpa mengubah
+// status kehadiran yang sudah ada.
+async function buildBaPesertaSesiSyncStmts(db, baId, peserta, sesi, ts) {
+  const list = (sesi || []).map((jd) => str(jd.jadwal_id)).filter(Boolean);
+  if (!list.length) return [];
+  const roster = (peserta || []).map((p) => ({
+    idPengajuan: str(p && p.idPengajuan),
+    npm: str(p && p.npm),
+    namaLengkap: str(p && (p.namaLengkap || p.nama)),
+    blok: str(p && p.blok)
+  })).filter((p) => p.npm);
+  const nps = new Set(roster.map((p) => p.npm));
+  const rows = (await db.prepare(
+    'SELECT jadwal_id, npm, sumber FROM ba_peserta_sesi WHERE ba_id = ?1'
+  ).bind(str(baId)).all()).results || [];
+  const existingBy = {};
+  const manualBy = {};
+  const stmts = [];
+  for (const r of rows) {
+    const jid = str(r.jadwal_id);
+    const npm = str(r.npm);
+    if (!existingBy[jid]) existingBy[jid] = new Set();
+    if (str(r.sumber) && str(r.sumber) !== 'backfill') manualBy[jid] = true;
+    if (!npm) continue;
+    if (nps.has(npm)) {
+      existingBy[jid].add(npm);
+    } else {
+      stmts.push(db.prepare(
+        'DELETE FROM ba_peserta_sesi WHERE ba_id = ?1 AND jadwal_id = ?2 AND npm = ?3'
+      ).bind(str(baId), jid, npm));
+    }
+  }
+  const stamp = ts || nowIso();
+  for (const jid of list) {
+    const seen = existingBy[jid] || new Set();
+    if (!manualBy[jid]) {
+      for (const p of roster) {
+        if (seen.has(p.npm)) continue;
+        seen.add(p.npm);
+        stmts.push(db.prepare(
+          'INSERT OR IGNORE INTO ba_peserta_sesi (timestamp, ba_id, jadwal_id, id_pengajuan, npm, nama_lengkap, status_hadir, sumber, created_at, updated_at) ' +
+          'VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?1,?1)'
+        ).bind(stamp, str(baId), jid, p.idPengajuan, p.npm, p.namaLengkap, 'Belum', 'backfill'));
+      }
+    }
+    stmts.push(db.prepare(
+      'UPDATE berita_acara_sesi SET jumlah_peserta_snapshot = ?1 WHERE ba_id = ?2 AND jadwal_id = ?3'
+    ).bind(seen.size, str(baId), jid));
+  }
+  return stmts;
+}
+
 async function loadJadwalPesertaIdsForKegiatan(db, baKey) {
   const rows = (await db.prepare(
     'SELECT jp.id_pengajuan, jd.bagian, jd.blok, jd.nama_kegiatan, jd.kegiatan_key ' +
@@ -827,6 +880,7 @@ export async function saveBeritaAcaraBagian(db, payload, kategori, ctx) {
       kegiatanKey: baKey, withDosen: true, withLabel: true, allowMultiple: true, withJadwal: true
     }),
     ...buildBaSesiStmts(db, baId, sesi),
+    ...await buildBaPesertaSesiSyncStmts(db, baId, peserta, sesi),
     ...autoJadwal.stmts,
     ...buildBaDosenStmts(db, baId, dosenList),
     ...syncStmts
@@ -1000,8 +1054,15 @@ export async function updateBeritaAcaraBagian(db, baId, payload, ctx) {
     stmts.push(db.prepare('UPDATE berita_acara SET jumlah_peserta = ?1 WHERE ba_id = ?2').bind(pesertaBaru.length, id));
     stmts.push(...await buildRestorePengajuanStmts(db, removed, id));
     stmts.push(...await buildSesiSyncStmts(db, pesertaBaru, sesi, { dosen: dosen, tanggal: tanggal, jam: jam }));
+    stmts.push(...await buildBaPesertaSesiSyncStmts(db, id, pesertaBaru, sesi));
   } else {
     stmts.push(...await buildSesiSyncStmts(db, currentIds.map((pid) => ({ idPengajuan: pid })), sesi, { dosen: dosen, tanggal: tanggal, jam: jam }));
+    const rosterRows = (await db.prepare(
+      'SELECT id_pengajuan, npm, nama_lengkap, blok FROM berita_acara_peserta WHERE ba_id = ?1'
+    ).bind(id).all()).results || [];
+    stmts.push(...await buildBaPesertaSesiSyncStmts(db, id, rosterRows.map((r) => ({
+      idPengajuan: r.id_pengajuan, npm: r.npm, namaLengkap: r.nama_lengkap, blok: r.blok
+    })), sesi));
   }
 
   await db.batch(stmts);
@@ -1387,4 +1448,108 @@ export async function lengkapiBeritaAcaraBagian(db, baId, payload, kategori, ctx
       ? deferredPeserta.map((d) => ({ npm: d.npm, namaLengkap: d.namaLengkap, statusPengajuan: d.statusPengajuan }))
       : undefined
   };
+}
+
+// Status kehadiran yang dikenal laporan multi-sesi.
+const STATUS_HADIR = ['Hadir', 'Tidak Hadir', 'Izin', 'Belum'];
+
+async function loadBaPesertaRoster(db, baId) {
+  const { results } = await db.prepare(
+    'SELECT id_pengajuan, npm, nama_lengkap, blok FROM berita_acara_peserta WHERE ba_id = ?1 ORDER BY nama_lengkap, npm'
+  ).bind(str(baId)).all();
+  return (results || []).map((r) => ({
+    idPengajuan: str(r.id_pengajuan),
+    npm: str(r.npm),
+    namaLengkap: str(r.nama_lengkap),
+    blok: str(r.blok)
+  })).filter((p) => p.npm || p.namaLengkap);
+}
+
+// Atur peserta dan status kehadiran per sesi. Daftar peserta mengikuti roster
+// BA; jadwal_peserta ikut disinkronkan agar temuan selisih peserta selesai.
+export async function setBaPesertaSesi(db, baId, payload, ctx) {
+  await requireAdmin(db, ctx.token, ctx.session);
+  const id = str(baId);
+  if (!id) return { success: false, message: 'BA ID wajib diisi.' };
+  const existing = await db.prepare('SELECT * FROM berita_acara WHERE ba_id = ?1').bind(id).first();
+  if (!existing) return { success: false, message: 'Berita acara tidak ditemukan.' };
+  if (str(existing.archived_at)) return { success: false, message: 'BA ini berada di arsip. Pulihkan dulu sebelum diubah.' };
+
+  const linked = await loadBaSesiRows(db, id);
+  const linkedIds = linked.map((r) => str(r.jadwal_id)).filter(Boolean);
+  if (!linkedIds.length) {
+    return { success: false, message: 'BA belum memiliki sesi jadwal. Tautkan sesi terlebih dahulu.' };
+  }
+  const roster = await loadBaPesertaRoster(db, id);
+  const byNpm = new Map(roster.filter((p) => p.npm).map((p) => [p.npm, p]));
+  const p = payload || {};
+  const rows = Array.isArray(p.sessions) ? p.sessions : [];
+  const linkedSet = new Set(linkedIds);
+  const inputByJadwal = {};
+  for (const row of rows) {
+    const jid = str(row && row.jadwalId);
+    if (!jid || !linkedSet.has(jid)) {
+      return { success: false, message: 'Sesi tidak tertaut ke BA ini: ' + (jid || '-') + '.' };
+    }
+    const list = Array.isArray(row && row.peserta) ? row.peserta : [];
+    const seen = new Set();
+    const clean = [];
+    for (const it of list) {
+      const npm = str(it && it.npm);
+      if (!npm || seen.has(npm)) continue;
+      const ref = byNpm.get(npm);
+      if (!ref) return { success: false, message: 'Peserta ' + npm + ' bukan peserta BA ini.' };
+      const rawStatus = str(it && it.statusHadir) || 'Belum';
+      const status = STATUS_HADIR.indexOf(rawStatus) !== -1 ? rawStatus : 'Belum';
+      seen.add(npm);
+      clean.push({
+        idPengajuan: ref.idPengajuan,
+        npm: ref.npm,
+        namaLengkap: ref.namaLengkap,
+        blok: ref.blok,
+        statusHadir: status
+      });
+    }
+    inputByJadwal[jid] = clean;
+  }
+  for (const jid of linkedIds) {
+    if (!inputByJadwal[jid]) {
+      return { success: false, message: 'Daftar sesi tidak lengkap: ' + jid + '.' };
+    }
+  }
+
+  const ts = nowIso();
+  const stmts = [];
+  for (const jid of linkedIds) {
+    const list = inputByJadwal[jid] || [];
+    stmts.push(db.prepare('DELETE FROM ba_peserta_sesi WHERE ba_id = ?1 AND jadwal_id = ?2').bind(id, jid));
+    // Penanda sesi sudah diatur manual. Tetap ada walau peserta dikosongkan
+    // agar simpan BA berikutnya tidak mem-backfill ulang sesi ini.
+    stmts.push(db.prepare(
+      'INSERT INTO ba_peserta_sesi (timestamp, ba_id, jadwal_id, id_pengajuan, npm, nama_lengkap, status_hadir, sumber, created_at, updated_at) ' +
+      "VALUES (?1,?2,?3,'','','',?4,?5,?1,?1)"
+    ).bind(ts, id, jid, 'Belum', 'manual'));
+    for (const it of list) {
+      stmts.push(db.prepare(
+        'INSERT INTO ba_peserta_sesi (timestamp, ba_id, jadwal_id, id_pengajuan, npm, nama_lengkap, status_hadir, sumber, created_at, updated_at) ' +
+        'VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?1,?1)'
+      ).bind(ts, id, jid, it.idPengajuan, it.npm, it.namaLengkap, it.statusHadir, 'manual'));
+    }
+    stmts.push(db.prepare(
+      'UPDATE berita_acara_sesi SET jumlah_peserta_snapshot = ?1 WHERE ba_id = ?2 AND jadwal_id = ?3'
+    ).bind(list.length, id, jid));
+    stmts.push(db.prepare('DELETE FROM jadwal_peserta WHERE jadwal_id = ?1').bind(jid));
+    for (const it of list) {
+      stmts.push(db.prepare(
+        'INSERT INTO jadwal_peserta (timestamp, jadwal_id, id_pengajuan, npm, nama_lengkap, blok) VALUES (?1,?2,?3,?4,?5,?6)'
+      ).bind(ts, jid, it.idPengajuan, it.npm, it.namaLengkap, it.blok));
+    }
+  }
+  await db.batch(stmts);
+  await auditBa(db, ctx, 'BA_PESERTA_SESI_UPDATE', id, {
+    jenis: 'Pelaksanaan',
+    jumlahSesi: linkedIds.length,
+    sesi: linkedIds.map((jid) => ({ jadwalId: jid, jumlahPeserta: (inputByJadwal[jid] || []).length }))
+  });
+  return { success: true, message: 'Peserta per sesi berhasil disimpan.', jumlahSesi: linkedIds.length };
 }

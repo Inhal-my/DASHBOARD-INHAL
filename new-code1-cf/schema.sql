@@ -102,6 +102,7 @@ DROP TABLE IF EXISTS berita_acara_admin_berkas;
 DROP TABLE IF EXISTS berita_acara_admin_peserta;
 DROP TABLE IF EXISTS berita_acara_admin;
 DROP TABLE IF EXISTS berita_acara_peserta;
+DROP TABLE IF EXISTS ba_peserta_sesi;
 DROP TABLE IF EXISTS berita_acara_sesi;
 DROP TABLE IF EXISTS ba_dosen;
 DROP TABLE IF EXISTS jadwal_dosen;
@@ -169,7 +170,9 @@ CREATE TABLE berita_acara_peserta (
 );
 CREATE TABLE berita_acara_sesi (
   id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT, ba_id TEXT NOT NULL,
-  jadwal_id TEXT NOT NULL, urutan INTEGER DEFAULT 1
+  jadwal_id TEXT NOT NULL, urutan INTEGER DEFAULT 1,
+  tanggal_snapshot TEXT DEFAULT '', jam_snapshot TEXT DEFAULT '',
+  dosen_snapshot TEXT DEFAULT '', jumlah_peserta_snapshot INTEGER DEFAULT 0
 );
 CREATE TABLE jadwal_pelaksanaan (
   id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT, jadwal_id TEXT, bagian TEXT, blok TEXT,
@@ -195,6 +198,14 @@ CREATE TABLE ba_dosen (
 );
 CREATE INDEX idx_ba_dosen_ba_id ON ba_dosen(ba_id, urutan);
 CREATE UNIQUE INDEX idx_ba_dosen_unique ON ba_dosen(ba_id, nama_key);
+CREATE TABLE ba_peserta_sesi (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT,
+  ba_id TEXT NOT NULL, jadwal_id TEXT NOT NULL,
+  id_pengajuan TEXT DEFAULT '', npm TEXT DEFAULT '', nama_lengkap TEXT DEFAULT '',
+  status_hadir TEXT NOT NULL DEFAULT 'Belum', sumber TEXT DEFAULT '',
+  created_at TEXT DEFAULT '', updated_at TEXT DEFAULT ''
+);
+CREATE UNIQUE INDEX idx_ba_peserta_sesi_unique ON ba_peserta_sesi(ba_id, jadwal_id, npm) WHERE npm <> '';
 CREATE TABLE berita_acara_admin (
   id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT, ba_id TEXT, bagian TEXT, blok TEXT,
   nama_kegiatan TEXT, tanggal_pelaksanaan TEXT, jam TEXT, jumlah_peserta TEXT, file_name TEXT,
@@ -244,6 +255,8 @@ CREATE INDEX idx_ba_peserta_ba_id ON berita_acara_peserta(ba_id);
 CREATE INDEX idx_ba_peserta_pengajuan ON berita_acara_peserta(id_pengajuan);
 CREATE INDEX idx_ba_sesi_ba_id ON berita_acara_sesi(ba_id);
 CREATE UNIQUE INDEX idx_ba_sesi_jadwal_id ON berita_acara_sesi(jadwal_id);
+CREATE INDEX idx_ba_peserta_sesi_ba ON ba_peserta_sesi(ba_id, jadwal_id);
+CREATE INDEX idx_ba_peserta_sesi_npm ON ba_peserta_sesi(npm);
 CREATE INDEX idx_check_data_pengajuan ON check_data(id_pengajuan);
 CREATE INDEX idx_pengajuan_blok ON pengajuan(blok);
 CREATE INDEX idx_pengajuan_status ON pengajuan(status);

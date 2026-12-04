@@ -4,8 +4,9 @@ import { formatRupiah, formatBiaya, getMasterOptions, getBiayaMap, getBiayaOverr
 import { computeUploadBukti, mapPembayaranRevisiRow } from './pembayaranItem.js';
 import { computeUnitProgress } from './kegiatan.js';
 import { buildBaPelaksanaanAudit } from './baAudit.js';
-import { loadBaSesiMap, baJadwalIds, baIdByJadwal as buildBaIdByJadwal } from './baSesi.js';
+import { loadBaSesiMap, loadBaSesiRows, baJadwalIds, baIdByJadwal as buildBaIdByJadwal } from './baSesi.js';
 import { loadBaDosenMap, loadJadwalDosenMap, dosenListFor, baDosenListFor } from './dosen.js';
+import { buildPesertaSesiTemuan } from './laporanVerifikasi.js';
 import { paymentGatePassed } from '../paymentGate.js';
 
 function baSumber(r) {
@@ -89,8 +90,48 @@ export async function getLaporanBootstrap(db, ctx) {
       active: Number(r.active) === 1
     };
   }
+  const baSesiRows = await loadBaSesiRows(db);
+  const sesiMetaByKey = {};
+  for (const row of baSesiRows) {
+    sesiMetaByKey[row.baId + '::' + row.jadwalId] = row;
+  }
+  let baPesertaSesiRows = [];
+  try {
+    baPesertaSesiRows = (await db.prepare(
+      'SELECT ba_id, jadwal_id, npm, nama_lengkap, status_hadir, sumber FROM ba_peserta_sesi'
+    ).all()).results || [];
+  } catch (_) {
+    baPesertaSesiRows = [];
+  }
+  const baPesertaSesiByKey = {};
+  const baPesertaSesiManual = {};
+  for (const row of baPesertaSesiRows) {
+    const baId = String(row.ba_id || '').trim();
+    const jadwalId = String(row.jadwal_id || '').trim();
+    if (!baId || !jadwalId) continue;
+    const key = baId + '::' + jadwalId;
+    const npm = String(row.npm || '').trim();
+    const sumber = String(row.sumber || '').trim();
+    if (sumber && sumber !== 'backfill') baPesertaSesiManual[key] = true;
+    if (!npm) continue;
+    if (!baPesertaSesiByKey[key]) baPesertaSesiByKey[key] = [];
+    baPesertaSesiByKey[key].push({
+      npm: npm,
+      namaLengkap: String(row.nama_lengkap || '').trim(),
+      statusHadir: String(row.status_hadir || 'Belum').trim() || 'Belum',
+      sumber: sumber
+    });
+  }
+  const mapPesertaBa = (list) => (Array.isArray(list) ? list : []).map((p) => ({
+    npm: String((p && p.npm) || '').trim(),
+    namaLengkap: String((p && (p.namaLengkap || p.nama_lengkap)) || '').trim(),
+    statusHadir: String((p && (p.statusHadir || p.status_hadir)) || 'Belum').trim() || 'Belum',
+    sumber: String((p && p.sumber) || '').trim()
+  }));
   // BA tanpa tautan sesi memakai satu sesi virtual dari daftar dosen BA.
   const baSesiDetail = (c) => {
+    const baId = String(c['BA ID'] || '').trim();
+    const pesertaBa = mapPesertaBa(c.peserta);
     const ids = Array.isArray(c.jadwalIds) ? c.jadwalIds : [];
     if (!ids.length) {
       const list = Array.isArray(c.DosenList) && c.DosenList.length
@@ -98,25 +139,54 @@ export async function getLaporanBootstrap(db, ctx) {
         : (c.Dosen ? [c.Dosen] : []);
       return [{
         jadwalId: '',
+        urutan: 0,
         tanggal: String(c['Tanggal Pelaksanaan'] || '').trim(),
         jam: String(c.Jam || '').trim(),
         dosenList: list,
         virtual: true,
         active: false,
-        source: 'ba'
+        source: 'ba',
+        tanggalSnapshot: '',
+        jamSnapshot: '',
+        dosenSnapshot: '',
+        jumlahPesertaSnapshot: 0,
+        peserta: pesertaBa.map((p) => Object.assign({}, p, { sumber: p.sumber || 'ba' })),
+        pesertaBaCount: pesertaBa.length,
+        pesertaJadwalCount: 0,
+        pesertaUnikCount: new Set(pesertaBa.map((p) => p.npm).filter(Boolean)).size
       }];
     }
-    return ids.map((value) => {
+    return ids.map((value, index) => {
       const jid = String(value || '').trim();
       const info = jadwalInfoById[jid] || null;
+      const meta = sesiMetaByKey[baId + '::' + jid] || {};
+      const sesiKey = baId + '::' + jid;
+      const snap = baPesertaSesiByKey[sesiKey] || [];
+      const manual = !!baPesertaSesiManual[sesiKey];
+      const peserta = (snap.length || manual)
+        ? snap.slice()
+        : pesertaBa.map((p) => Object.assign({}, p, { sumber: p.sumber || 'ba' }));
+      const jadwalPeserta = jadwalPesertaByJadwal[jid] || [];
+      const dosenList = info && info.dosenList.length
+        ? info.dosenList.slice()
+        : String(meta.dosenSnapshot || '').split(';').map((s) => s.trim()).filter(Boolean);
       return {
         jadwalId: jid,
-        tanggal: info ? info.tanggal : '',
-        jam: info ? info.jam : '',
-        dosenList: info ? info.dosenList.slice() : [],
+        urutan: Number(meta.urutan) || index + 1,
+        tanggal: String(meta.tanggalSnapshot || (info ? info.tanggal : '') || '').trim(),
+        jam: String(meta.jamSnapshot || (info ? info.jam : '') || '').trim(),
+        dosenList: dosenList,
         virtual: false,
         active: info ? info.active : false,
-        source: info ? 'jadwal' : 'hilang'
+        source: info ? 'jadwal' : 'hilang',
+        tanggalSnapshot: String(meta.tanggalSnapshot || '').trim(),
+        jamSnapshot: String(meta.jamSnapshot || '').trim(),
+        dosenSnapshot: String(meta.dosenSnapshot || '').trim(),
+        jumlahPesertaSnapshot: Number(meta.jumlahPesertaSnapshot) || 0,
+        peserta: peserta,
+        pesertaBaCount: peserta.length,
+        pesertaJadwalCount: jadwalPeserta.length,
+        pesertaUnikCount: new Set(peserta.map((p) => p.npm).filter(Boolean)).size
       };
     });
   };
@@ -206,12 +276,22 @@ export async function getLaporanBootstrap(db, ctx) {
     c.peserta = pesertaMap[baId] || [];
     c.jadwalIds = baJadwalIds(sesiMap, r.ba_id, r.jadwal_id);
     c.jumlahSesi = c.jadwalIds.length;
+    c.legacySesi = Number(r.legacy_sesi) === 1;
     const list = baDosenListFor(baDosenMap, jadwalDosenMap, baId, c.jadwalIds, c.Dosen);
     c.DosenList = list;
     if (list.length) c.Dosen = list[0];
     c.sesi = baSesiDetail(c);
     return c;
   });
+  const pesertaSesiTemuan = buildPesertaSesiTemuan(beritaAcara);
+  const pesertaSesiByBa = {};
+  for (const item of pesertaSesiTemuan) {
+    if (!pesertaSesiByBa[item.baId]) pesertaSesiByBa[item.baId] = [];
+    pesertaSesiByBa[item.baId].push(item);
+  }
+  for (const c of beritaAcara) {
+    c.pesertaSesiTemuan = pesertaSesiByBa[String(c['BA ID'] || '').trim()] || [];
+  }
 
   const pushUnique = (list, v) => {
     const s = String(v || '').replace(/\s+/g, ' ').trim();
@@ -240,10 +320,12 @@ export async function getLaporanBootstrap(db, ctx) {
       c.peserta = pesertaMap[baId] || [];
       c.jadwalIds = baJadwalIds(sesiMap, r.ba_id, r.jadwal_id);
       c.jumlahSesi = c.jadwalIds.length;
+      c.legacySesi = Number(r.legacy_sesi) === 1;
       const list = baDosenListFor(baDosenMap, jadwalDosenMap, baId, c.jadwalIds, c.Dosen);
       c.DosenList = list;
       if (list.length) c.Dosen = list[0];
       c.sesi = baSesiDetail(c);
+      c.pesertaSesiTemuan = pesertaSesiByBa[baId] || [];
       return c;
     });
 

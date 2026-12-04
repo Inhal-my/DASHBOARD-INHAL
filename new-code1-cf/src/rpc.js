@@ -25,7 +25,7 @@ import {
   saveBeritaAcaraAdmin, deleteBeritaAcaraAdmin, saveBeritaAcaraBagian, deleteBeritaAcaraBagian,
   deleteDraftBeritaAcaraBagian,
   updateBeritaAcaraBagian, updateBeritaAcaraAdmin, lengkapiBeritaAcaraBagian,
-  setBaDosenSesi, setBaLegacy, renameBaDosen
+  setBaDosenSesi, setBaLegacy, renameBaDosen, setBaPesertaSesi
 } from './write/beritaAcara.js';
 import { saveJadwalPelaksanaan, updateJadwalPelaksanaan, cancelJadwalPelaksanaan } from './write/jadwal.js';
 import { getBaRepairData } from './read/baRepair.js';
@@ -127,6 +127,7 @@ const HANDLERS = {
   lengkapiBeritaAcaraBagian: (db, args, ctx) => lengkapiBeritaAcaraBagian(db, args[0], args[1], args[2], ctx),
   updateBeritaAcaraBagian: (db, args, ctx) => updateBeritaAcaraBagian(db, args[0], args[1], ctx),
   setBaDosenSesi: (db, args, ctx) => setBaDosenSesi(db, args[0], args[1], ctx),
+  setBaPesertaSesi: (db, args, ctx) => setBaPesertaSesi(db, args[0], args[1], ctx),
   setBaLegacy: (db, args, ctx) => setBaLegacy(db, args[0], args[1], ctx),
   renameBaDosen: (db, args, ctx) => renameBaDosen(db, args[0], args[1], ctx),
   updateBeritaAcaraAdmin: (db, args, ctx) => updateBeritaAcaraAdmin(db, args[0], args[1], ctx),

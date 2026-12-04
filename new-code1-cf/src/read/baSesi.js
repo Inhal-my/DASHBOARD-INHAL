@@ -23,6 +23,35 @@ export async function loadBaSesiMap(db) {
   return map;
 }
 
+// Baris sesi lengkap dengan snapshot. Bila kolom snapshot belum ada
+// (database lama yang belum dimigrasi), turun ke kolom minimal.
+export async function loadBaSesiRows(db) {
+  let results = [];
+  try {
+    ({ results } = await db.prepare(
+      'SELECT s.ba_id, s.jadwal_id, s.urutan, s.tanggal_snapshot, s.jam_snapshot, ' +
+      's.dosen_snapshot, s.jumlah_peserta_snapshot FROM berita_acara_sesi s ' +
+      'JOIN berita_acara b ON b.ba_id = s.ba_id ' +
+      "WHERE COALESCE(b.archived_at, '') = '' ORDER BY s.urutan, s.id"
+    ).all());
+  } catch (_) {
+    ({ results } = await db.prepare(
+      'SELECT s.ba_id, s.jadwal_id, s.urutan FROM berita_acara_sesi s ' +
+      'JOIN berita_acara b ON b.ba_id = s.ba_id ' +
+      "WHERE COALESCE(b.archived_at, '') = '' ORDER BY s.urutan, s.id"
+    ).all());
+  }
+  return (results || []).map((row) => ({
+    baId: str(row.ba_id),
+    jadwalId: str(row.jadwal_id),
+    urutan: Number(row.urutan) || 0,
+    tanggalSnapshot: str(row.tanggal_snapshot),
+    jamSnapshot: str(row.jam_snapshot),
+    dosenSnapshot: str(row.dosen_snapshot),
+    jumlahPesertaSnapshot: Number(row.jumlah_peserta_snapshot) || 0
+  })).filter((row) => row.baId && row.jadwalId);
+}
+
 export function baJadwalIds(map, baId, legacyJadwalId) {
   const key = str(baId);
   const ids = (map && map[key]) ? map[key].slice() : [];
