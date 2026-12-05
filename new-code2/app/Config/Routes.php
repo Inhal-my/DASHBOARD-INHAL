@@ -21,6 +21,11 @@ $routes->get('/api/bagian/ba', 'Api\BagianApi::ba', ['filter' => 'bagian', 'as' 
 $routes->post('/api/bagian/ba', 'Api\BagianApi::store', ['filter' => 'bagian', 'as' => 'bagian-ba-store']);
 $routes->post('/api/bagian/ba/(:segment)/status', 'Api\BagianApi::updateStatus/$1', ['filter' => 'bagian', 'as' => 'bagian-ba-status']);
 
+$routes->get('/api/jadwal', 'Api\JadwalApi::index', ['filter' => 'bagian', 'as' => 'jadwal-index']);
+$routes->post('/api/jadwal', 'Api\JadwalApi::store', ['filter' => 'bagian', 'as' => 'jadwal-store']);
+$routes->put('/api/jadwal/(:segment)', 'Api\JadwalApi::update/$1', ['filter' => 'bagian', 'as' => 'jadwal-update']);
+$routes->post('/api/jadwal/(:segment)/cancel', 'Api\JadwalApi::cancel/$1', ['filter' => 'bagian', 'as' => 'jadwal-cancel']);
+
 $routes->get('/api/registration-options', 'Api\MasterApi::registrationOptions');
 $routes->get('/api/mahasiswa/(:segment)', 'Api\MasterApi::mahasiswa/$1');
 $routes->post('/api/pengajuan', 'Api\PengajuanApi::register');
