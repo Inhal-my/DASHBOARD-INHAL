@@ -130,6 +130,21 @@ $pageTitle = $title ?? 'Bagian';
         .spinner{width:1.4rem;height:1.4rem;border:3px solid #e0e7ff;border-top-color:#6366f1;border-radius:50%;animation:spin .7s linear infinite}
         @keyframes spin{to{transform:rotate(360deg)}}
         .meta-pill{font-size:.72rem;font-weight:700;background:#f1f5f9;color:#64748b;border-radius:999px;padding:.3rem .7rem;display:inline-flex;align-items:center;gap:.4rem}
+        .calendar-scroll{overflow-x:auto}
+        .calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(5.5rem,1fr));gap:.35rem;min-width:38rem}
+        .calendar-dow{font-size:.64rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#94a3b8;text-align:center;padding:.2rem 0}
+        .calendar-cell{min-height:4.8rem;border:1px solid #e2e8f0;border-radius:.6rem;padding:.3rem;background:#fff}
+        .calendar-cell.is-empty{background:#f8fafc;border-style:dashed}
+        .calendar-cell.is-today{border-color:#818cf8;box-shadow:0 0 0 2px rgba(99,102,241,.15)}
+        .calendar-day{font-size:.68rem;font-weight:800;color:#94a3b8;margin-bottom:.15rem}
+        .calendar-item{display:block;width:100%;text-align:left;border:0;background:#eef2ff;color:#3730a3;font-size:.62rem;font-weight:700;border-radius:.4rem;padding:.18rem .35rem;margin-top:.18rem;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:.15s ease}
+        .calendar-item:hover{background:#e0e7ff}
+        .calendar-toolbar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+        .icon-btn{border:1px solid #e2e8f0;background:#fff;color:#475569;width:2rem;height:2rem;border-radius:.55rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+        .icon-btn:hover{background:#f1f5f9;color:#0f172a}
+        .picker-sesi{display:flex;align-items:center;gap:.6rem;padding:.5rem .1rem;border-bottom:1px dashed #f1f5f9;cursor:pointer;font-size:.82rem}
+        .picker-sesi:last-child{border-bottom:0}
+        .picker-sesi input{width:1rem;height:1rem;accent-color:#4f46e5;flex:none}
     </style>
 </head>
 <body>
@@ -206,6 +221,41 @@ $pageTitle = $title ?? 'Bagian';
                 <div class="stat" v-if="baSummary.terakhir">
                     <span class="stat-label"><i class="bi bi-clock-history"></i> Terakhir</span>
                     <span class="stat-value" style="font-size:1rem;padding-top:.2rem">{{ formatTanggal(baSummary.terakhir) }}</span>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <span class="card-title"><i class="bi bi-calendar2-week"></i> Jadwal Pelaksanaan</span>
+                    <div class="calendar-toolbar">
+                        <button class="icon-btn" title="Bulan sebelumnya" @click="jadwalPrevMonth"><i class="bi bi-chevron-left"></i></button>
+                        <span style="font-size:.82rem;font-weight:800;min-width:9rem;text-align:center">{{ jadwalMonthLabel() }}</span>
+                        <button class="icon-btn" title="Bulan berikutnya" @click="jadwalNextMonth"><i class="bi bi-chevron-right"></i></button>
+                        <button class="btn btn-primary" style="padding:.45rem .85rem;font-size:.78rem;margin-left:.4rem" @click="openJadwal(null)">
+                            <i class="bi bi-plus-lg"></i> Tambah Jadwal
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="calendar-scroll">
+                        <div class="calendar-grid">
+                            <div v-for="d in ['Sen','Sel','Rab','Kam','Jum','Sab','Min']" :key="d" class="calendar-dow">{{ d }}</div>
+                            <div v-for="(c, i) in jadwalCalendarDays()" :key="i" class="calendar-cell"
+                                :class="{'is-empty': c.empty, 'is-today': !c.empty && c.iso === todayIso}">
+                                <template v-if="!c.empty">
+                                    <div class="calendar-day">{{ c.day }}</div>
+                                    <button v-for="item in c.items" :key="item.jadwalId" class="calendar-item"
+                                        :title="item.namaKegiatan + ' · ' + (item.jam || '')" @click="openJadwal(item)">
+                                        <i class="bi bi-clock"></i> {{ item.jam || '-' }} {{ item.namaKegiatan }}
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                    <div v-if="!jadwal.length" class="empty" style="padding:1rem">
+                        <i class="bi bi-calendar-x"></i>
+                        <p>Belum ada jadwal pada bulan ini.</p>
+                    </div>
                 </div>
             </div>
 
@@ -311,13 +361,47 @@ $pageTitle = $title ?? 'Bagian';
                             <div style="font-size:.75rem;color:#94a3b8;margin-top:.2rem">{{ formatTanggal(picker.tanggal) }}</div>
                         </div>
 
-                        <div class="field">
-                            <label><i class="bi bi-calendar3"></i> Tanggal pelaksanaan</label>
-                            <input class="inp" type="date" v-model="picker.tanggal">
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.8rem">
+                            <div class="field">
+                                <label><i class="bi bi-calendar3"></i> Tanggal pelaksanaan</label>
+                                <input class="inp" type="date" v-model="picker.tanggal">
+                            </div>
+                            <div class="field">
+                                <label><i class="bi bi-clock"></i> Jam</label>
+                                <input class="inp" type="time" v-model="picker.jam">
+                            </div>
                         </div>
-                        <div v-if="baDuplicate" class="alert alert-warn" style="margin-bottom:1rem">
-                            <i class="bi bi-exclamation-triangle-fill"></i>
-                            <span>Sudah ada berita acara untuk kegiatan ini pada tanggal tersebut (BA {{ baDuplicate.baId }}). Upload akan ditolak.</span>
+                        <div v-if="baDuplicate" class="alert alert-warn" style="margin-bottom:1rem;flex-direction:column;align-items:stretch;gap:.5rem">
+                            <span><i class="bi bi-exclamation-triangle-fill"></i> Sudah ada berita acara untuk kegiatan ini pada tanggal tersebut (BA {{ baDuplicate.baId }}).</span>
+                            <label style="display:inline-flex;align-items:center;gap:.45rem;cursor:pointer">
+                                <input type="checkbox" style="accent-color:#b45309" v-model="picker.override">
+                                Simpan sebagai BA terpisah (override)
+                            </label>
+                            <input v-if="picker.override" class="inp" v-model="picker.alasan" placeholder="Alasan override (wajib)">
+                        </div>
+
+                        <div class="field">
+                            <label><i class="bi bi-calendar2-check"></i> Sesi jadwal (opsional)</label>
+                            <div style="border:1px solid #e2e8f0;border-radius:.9rem;padding:.35rem .9rem;max-height:11rem;overflow-y:auto">
+                                <label v-for="j in pickerJadwalOptions" :key="j.jadwalId" class="picker-sesi">
+                                    <input type="checkbox" :checked="picker.jadwalIds.indexOf(j.jadwalId) !== -1" @change="toggleJadwalInPicker(j)">
+                                    <span style="flex:1;min-width:0">
+                                        <span style="font-weight:700">{{ formatTanggal(j.tanggal) }} · {{ j.jam || '-' }}</span>
+                                        <span style="display:block;font-size:.7rem;color:#94a3b8">{{ j.namaKegiatan }}{{ j.blok ? ' · Blok ' + j.blok : '' }}</span>
+                                    </span>
+                                </label>
+                                <div v-if="!pickerJadwalOptions.length" class="empty" style="padding:.8rem">
+                                    <i class="bi bi-calendar-x"></i>
+                                    <p>Belum ada jadwal. Buat jadwal lebih dulu bila perlu.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label><i class="bi bi-person-badge"></i> Dosen (pisah koma)</label>
+                            <input class="inp" list="dosenOptionsList" v-model="picker.dosenText" placeholder="mis. Dr. Ani, Budi, M.Kom">
+                            <datalist id="dosenOptionsList">
+                                <option v-for="o in dosenOptions" :key="'dosen-' + o" :value="o"></option>
+                            </datalist>
                         </div>
 
                         <div style="display:flex;align-items:center;justify-content:space-between;margin:.2rem 0 .5rem">
@@ -335,6 +419,11 @@ $pageTitle = $title ?? 'Bagian';
                                     <span class="check-npm">{{ p.npm }} · {{ p.blok }}</span>
                                 </span>
                                 <span class="chip" :class="statusClass(p.statusPengajuan)">{{ p.statusPengajuan }}</span>
+                                <span v-if="isSelected(p.idPengajuan)" @click.prevent.stop="toggleHadir(p.npm)" title="Klik untuk ubah kehadiran" style="cursor:pointer">
+                                    <span class="chip" :class="picker.participantHadir[p.npm] !== false ? 'status-diterima' : 'chip-soft'">
+                                        <i class="bi" :class="picker.participantHadir[p.npm] !== false ? 'bi-check-circle-fill' : 'bi-circle'"></i> Hadir
+                                    </span>
+                                </span>
                                 <a v-if="p.linkFinal" :href="p.linkFinal" target="_blank" rel="noopener" @click.stop
                                     class="chip chip-soft" style="text-decoration:none" title="Unduh ACC Final">
                                     <i class="bi bi-file-earmark-arrow-down"></i> Final
@@ -373,6 +462,69 @@ $pageTitle = $title ?? 'Bagian';
     </transition>
 
     <transition name="fade">
+        <div v-if="jadwalOpen" class="modal-mask" @click.self="jadwalOpen = false">
+            <div class="modal">
+                <div class="modal-head">
+                    <span class="modal-title"><i class="bi bi-calendar2-plus"></i> {{ jadwalForm.jadwalId ? 'Ubah Jadwal' : 'Tambah Jadwal' }}</span>
+                    <button class="modal-close" @click="jadwalOpen = false"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="modal-body">
+                    <div class="field">
+                        <label><i class="bi bi-card-text"></i> Nama kegiatan</label>
+                        <input class="inp" v-model="jadwalForm.namaKegiatan" placeholder="mis. Ujian Praktik">
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.8rem">
+                        <div class="field">
+                            <label><i class="bi bi-calendar3"></i> Tanggal</label>
+                            <input class="inp" type="date" v-model="jadwalForm.tanggal">
+                        </div>
+                        <div class="field">
+                            <label><i class="bi bi-clock"></i> Jam</label>
+                            <input class="inp" type="time" v-model="jadwalForm.jam">
+                        </div>
+                        <div class="field">
+                            <label><i class="bi bi-grid-3x3-gap"></i> Blok</label>
+                            <input class="inp" v-model="jadwalForm.blok" placeholder="mis. 1">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label><i class="bi bi-person-badge"></i> Dosen (pisah koma)</label>
+                        <input class="inp" list="dosenOptionsListJadwal" v-model="jadwalForm.dosenText" placeholder="mis. Dr. Ani, Budi, M.Kom">
+                        <datalist id="dosenOptionsListJadwal">
+                            <option v-for="o in dosenOptions" :key="'jdosen-' + o" :value="o"></option>
+                        </datalist>
+                    </div>
+                    <div class="field">
+                        <label><i class="bi bi-people"></i> Peserta (satu per baris: NPM - Nama)</label>
+                        <textarea class="inp" rows="4" v-model="jadwalForm.pesertaText" placeholder="2100001 - Budi Santoso"></textarea>
+                    </div>
+                    <div class="field">
+                        <label><i class="bi bi-chat-left-text"></i> Catatan (opsional)</label>
+                        <textarea class="inp" rows="2" v-model="jadwalForm.catatan" placeholder="Catatan tambahan…"></textarea>
+                    </div>
+                    <div v-if="jadwalForm.override" class="field">
+                        <label><i class="bi bi-exclamation-triangle"></i> Alasan override</label>
+                        <input class="inp" v-model="jadwalForm.alasan" placeholder="Alasan jadwal terpisah">
+                    </div>
+                </div>
+                <div class="modal-foot" style="justify-content:space-between">
+                    <button v-if="jadwalForm.jadwalId" class="btn btn-danger" @click="cancelJadwal(jadwalForm.jadwalId)" :disabled="jadwalSaving">
+                        <i class="bi bi-x-octagon"></i> Batalkan
+                    </button>
+                    <span v-else></span>
+                    <div style="display:flex;gap:.6rem">
+                        <button class="btn btn-ghost" @click="jadwalOpen = false">Tutup</button>
+                        <button class="btn btn-primary" @click="saveJadwal" :disabled="jadwalSaving">
+                            <span v-if="jadwalSaving" class="spinner"></span>
+                            <i v-else class="bi bi-check-lg"></i> Simpan
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </transition>
+
+    <transition name="fade">
         <div v-if="toast.show" class="toast" :class="'toast-' + toast.type"><i class="bi" :class="toast.icon"></i>{{ toast.message }}</div>
     </transition>
 </div>
@@ -401,7 +553,14 @@ Vue.createApp({
             loginEmail: '',
             loginPwd: '',
             loginError: '',
-            picker: { open: false, kegiatanKey: null, tanggal: '', catatan: '', file: null, fileName: '', selected: {} },
+            picker: { open: false, kegiatanKey: null, tanggal: '', jam: '', catatan: '', file: null, fileName: '', selected: {}, jadwalIds: [], dosenText: '', participantHadir: {}, override: false, alasan: '' },
+            jadwal: [],
+            dosenOptions: [],
+            jadwalMonth: new Date(),
+            jadwalOpen: false,
+            jadwalSaving: false,
+            todayIso: new Date().toISOString().slice(0, 10),
+            jadwalForm: { jadwalId: '', blok: '', namaKegiatan: '', tanggal: '', jam: '08:00', catatan: '', dosenText: '', pesertaText: '', override: false, alasan: '' },
             toast: { show: false, type: 'info', message: '', icon: 'bi-info-circle' },
             toastTimer: null,
             pollTimer: null
@@ -469,7 +628,13 @@ Vue.createApp({
             ) || null;
         },
         uploadBlocked() {
-            return this.baDuplicate !== null;
+            return this.baDuplicate !== null && !this.picker.override;
+        },
+        pickerJadwalOptions() {
+            const g = this.selectedGroup;
+            const list = [...this.jadwal];
+            if (!g) return list;
+            return list.sort((a, b) => this.jadwalMatchScore(b, g) - this.jadwalMatchScore(a, g));
         }
     },
     methods: {
@@ -524,6 +689,8 @@ Vue.createApp({
             this.rows = b.rows || [];
             this.baList = (b.ba && b.ba.list) || [];
             this.baSummary = (b.ba && b.ba.summary) || {};
+            this.jadwal = b.jadwal || [];
+            this.dosenOptions = b.dosenOptions || [];
             this.startPolling();
         },
         async loadData() {
@@ -589,22 +756,32 @@ Vue.createApp({
             this.picker.open = true;
             this.picker.kegiatanKey = null;
             this.picker.tanggal = '';
+            this.picker.jam = '';
             this.picker.catatan = '';
             this.picker.file = null;
             this.picker.fileName = '';
             this.picker.selected = {};
+            this.picker.jadwalIds = [];
+            this.picker.dosenText = '';
+            this.picker.participantHadir = {};
+            this.picker.override = false;
+            this.picker.alasan = '';
             window.scrollTo(0, 0);
         },
         closePicker() {
             this.picker.open = false;
             this.picker.kegiatanKey = null;
             this.picker.selected = {};
-            this.picker.confirm = false;
+            this.picker.override = false;
+            this.picker.alasan = '';
         },
         selectKegiatan(g) {
             this.picker.kegiatanKey = g.key;
             this.picker.tanggal = String(g.tanggal || '').slice(0, 10);
             this.picker.selected = {};
+            this.picker.jadwalIds = [];
+            this.picker.participantHadir = {};
+            this.picker.peserta.forEach(p => { this.picker.participantHadir[p.npm] = true; });
         },
         backToKegiatan() {
             this.picker.kegiatanKey = null;
@@ -614,11 +791,33 @@ Vue.createApp({
             return !!this.picker.selected[id];
         },
         togglePeserta(id) {
-            this.picker.selected[id] = !this.picker.selected[id];
+            const on = !this.picker.selected[id];
+            this.picker.selected[id] = on;
+            const p = this.pickerPeserta.find(x => x.idPengajuan === id);
+            if (p) {
+                if (on && this.picker.participantHadir[p.npm] === undefined) this.picker.participantHadir[p.npm] = true;
+                if (!on) delete this.picker.participantHadir[p.npm];
+            }
         },
         toggleAllPeserta() {
             const target = !this.allSelected;
-            this.picker.peserta.forEach(p => { this.picker.selected[p.idPengajuan] = target; });
+            this.picker.peserta.forEach(p => {
+                this.picker.selected[p.idPengajuan] = target;
+                if (target) this.picker.participantHadir[p.npm] = true;
+                else delete this.picker.participantHadir[p.npm];
+            });
+        },
+        toggleHadir(npm) {
+            this.picker.participantHadir[npm] = this.picker.participantHadir[npm] === false;
+        },
+        toggleJadwalInPicker(item) {
+            const i = this.picker.jadwalIds.indexOf(item.jadwalId);
+            if (i >= 0) {
+                this.picker.jadwalIds.splice(i, 1);
+            } else {
+                this.picker.jadwalIds.push(item.jadwalId);
+                if (!this.picker.jam && item.jam) this.picker.jam = item.jam;
+            }
         },
         onBaFile(e) {
             const f = e.target.files && e.target.files.length ? e.target.files[0] : null;
@@ -635,28 +834,183 @@ Vue.createApp({
         async submitBa() {
             if (this.loading) return;
             this.loading = true;
+            let retry = false;
             try {
                 const g = this.selectedGroup;
-                const peserta = g.peserta.filter(p => !!this.picker.selected[p.idPengajuan]);
+                const peserta = g.peserta.filter(p => !!this.picker.selected[p.idPengajuan]).map(p => ({
+                    ...p,
+                    hadir: this.picker.participantHadir[p.npm] === false ? 0 : 1
+                }));
                 const fd = new FormData();
                 fd.set('namaKegiatan', this.kegiatanLabel(g));
                 fd.set('tanggalPelaksanaan', this.picker.tanggal);
+                fd.set('jam', this.picker.jam || '');
                 fd.set('blok', String(g.blok || ''));
                 fd.set('bagian', this.subBagian || this.kategori);
                 fd.set('catatan', this.picker.catatan.trim());
                 fd.set('peserta', JSON.stringify(peserta));
+                fd.set('jadwalIds', JSON.stringify(this.picker.jadwalIds));
+                fd.set('dosenList', JSON.stringify(this.parseDosenText(this.picker.dosenText)));
+                if (this.picker.override) {
+                    fd.set('override', '1');
+                    fd.set('alasan', this.picker.alasan.trim());
+                }
                 if (this.picker.file) fd.set('file', this.picker.file);
                 const res = await fetch('/api/bagian/ba', { method: 'POST', body: fd });
                 const data = await readJson(res);
-                this.showToast((data && data.message) || (res.ok ? 'Berita acara berhasil diunggah.' : 'Upload gagal.'), res.ok ? 'success' : 'error');
-                if (res.ok && data.ok) {
-                    this.closePicker();
-                    this.loadData();
+                if (res.status === 409 && !this.picker.override) {
+                    const alasan = window.prompt((data && data.message ? data.message : 'Berita acara serupa sudah ada.') + '\n\nAlasan simpan sebagai BA terpisah:', 'BA terpisah');
+                    if (alasan !== null) {
+                        this.picker.override = true;
+                        this.picker.alasan = alasan.trim() || 'BA terpisah';
+                        retry = true;
+                    }
+                } else {
+                    this.showToast((data && data.message) || (res.ok ? 'Berita acara berhasil diunggah.' : 'Upload gagal.'), res.ok ? 'success' : 'error');
+                    if (res.ok && data.ok) {
+                        this.closePicker();
+                        this.loadData();
+                    }
                 }
             } catch (e) {
                 this.showToast('Gagal mengunggah berita acara.', 'error');
             } finally {
                 this.loading = false;
+            }
+            if (retry) this.submitBa();
+        },
+        validMsg(errors) {
+            if (!errors || typeof errors !== 'object') return '';
+            const first = Object.keys(errors)[0];
+            return first ? String(errors[first]) : '';
+        },
+        parseDosenText(text) {
+            return String(text || '').split(/[,;&]/).map(s => s.trim()).filter(Boolean);
+        },
+        parsePesertaText(text) {
+            return String(text || '').split('\n').map(s => s.trim()).filter(Boolean).map(line => {
+                const parts = line.split(' - ');
+                const npm = (parts.shift() || '').trim();
+                return { npm, namaLengkap: parts.join(' - ').trim(), blok: this.jadwalForm.blok || '' };
+            }).filter(p => p.npm !== '');
+        },
+        jadwalMonthLabel() {
+            return this.jadwalMonth.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+        },
+        jadwalPrevMonth() {
+            const d = new Date(this.jadwalMonth);
+            d.setMonth(d.getMonth() - 1);
+            this.jadwalMonth = d;
+        },
+        jadwalNextMonth() {
+            const d = new Date(this.jadwalMonth);
+            d.setMonth(d.getMonth() + 1);
+            this.jadwalMonth = d;
+        },
+        jadwalCalendarDays() {
+            const y = this.jadwalMonth.getFullYear();
+            const m = this.jadwalMonth.getMonth();
+            const first = new Date(y, m, 1);
+            const start = (first.getDay() + 6) % 7;
+            const total = new Date(y, m + 1, 0).getDate();
+            const days = [];
+            for (let i = 0; i < start; i++) days.push({ empty: true });
+            for (let d = 1; d <= total; d++) {
+                const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                days.push({ empty: false, day: d, iso, items: this.jadwal.filter(j => String(j.tanggal).slice(0, 10) === iso) });
+            }
+            return days;
+        },
+        jadwalMatchScore(item, g) {
+            let score = 0;
+            if (String(item.blok || '') === String(g.blok || '')) score += 2;
+            if (item.namaKegiatan === this.kegiatanLabel(g)) score += 4;
+            if (String(item.tanggal).slice(0, 10) === String(g.tanggal).slice(0, 10)) score += 1;
+            return score;
+        },
+        openJadwal(item) {
+            if (item) {
+                this.jadwalForm = {
+                    jadwalId: item.jadwalId,
+                    blok: item.blok || '',
+                    namaKegiatan: item.namaKegiatan || '',
+                    tanggal: String(item.tanggal || '').slice(0, 10),
+                    jam: item.jam || '08:00',
+                    catatan: item.catatan || '',
+                    dosenText: (item.dosenList || []).join(', '),
+                    pesertaText: (item.peserta || []).map(p => p.npm + ' - ' + p.namaLengkap).join('\n'),
+                    override: false,
+                    alasan: ''
+                };
+            } else {
+                this.jadwalForm = { jadwalId: '', blok: '', namaKegiatan: '', tanggal: this.todayIso, jam: '08:00', catatan: '', dosenText: '', pesertaText: '', override: false, alasan: '' };
+            }
+            this.jadwalOpen = true;
+        },
+        async saveJadwal() {
+            if (this.jadwalSaving) return;
+            const f = this.jadwalForm;
+            if (!String(f.namaKegiatan).trim()) { this.showToast('Nama kegiatan wajib diisi.', 'error'); return; }
+            if (!f.tanggal) { this.showToast('Tanggal wajib diisi.', 'error'); return; }
+            this.jadwalSaving = true;
+            let retry = false;
+            try {
+                const payload = {
+                    namaKegiatan: String(f.namaKegiatan).trim(),
+                    blok: f.blok || '',
+                    tanggal: f.tanggal,
+                    jam: f.jam || '',
+                    catatan: f.catatan.trim(),
+                    dosenList: this.parseDosenText(f.dosenText),
+                    peserta: this.parsePesertaText(f.pesertaText),
+                    override: !!f.override,
+                    alasan: f.alasan.trim()
+                };
+                const path = f.jadwalId ? '/api/jadwal/' + encodeURIComponent(f.jadwalId) : '/api/jadwal';
+                const method = f.jadwalId ? 'PUT' : 'POST';
+                const { status, data } = await this.api(path, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (status >= 200 && status < 300 && data && data.ok) {
+                    this.jadwalOpen = false;
+                    this.showToast('Jadwal tersimpan.', 'success');
+                    await this.loadData();
+                } else {
+                    const msg = (data && (data.message || this.validMsg(data.errors))) || 'Gagal menyimpan jadwal.';
+                    if (status === 409 && !f.override) {
+                        const alasan = window.prompt(msg + '\n\nAlasan simpan sebagai jadwal terpisah:', 'Jadwal terpisah');
+                        if (alasan !== null) {
+                            f.override = true;
+                            f.alasan = alasan.trim() || 'Jadwal terpisah';
+                            retry = true;
+                        }
+                    } else {
+                        this.showToast(msg, 'error');
+                    }
+                }
+            } catch (e) {
+                this.showToast('Gagal menyimpan jadwal.', 'error');
+            } finally {
+                this.jadwalSaving = false;
+            }
+            if (retry) this.saveJadwal();
+        },
+        async cancelJadwal(id) {
+            if (!window.confirm('Batalkan jadwal ini?')) return;
+            this.jadwalSaving = true;
+            try {
+                const { status, data } = await this.api('/api/jadwal/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
+                if (status >= 200 && status < 300 && data && data.ok) {
+                    this.jadwalOpen = false;
+                    this.showToast('Jadwal dibatalkan.', 'success');
+                    await this.loadData();
+                } else {
+                    this.showToast((data && (data.message || this.validMsg(data.errors))) || 'Gagal membatalkan jadwal.', 'error');
+                }
+            } finally {
+                this.jadwalSaving = false;
             }
         },
         async syncStatus(ba) {
