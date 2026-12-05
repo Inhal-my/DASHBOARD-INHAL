@@ -12,8 +12,10 @@ class BeritaAcaraModel extends Model
     protected $returnType       = 'array';
     protected $useSoftDeletes   = false;
     protected $allowedFields    = [
-        'timestamp','ba_id','bagian','blok','nama_kegiatan','tanggal_pelaksanaan',
-        'jumlah_peserta','file_name','file_path','catatan','sumber',
+        'timestamp', 'ba_id', 'bagian', 'blok', 'nama_kegiatan', 'kegiatan_key', 'label',
+        'tanggal_pelaksanaan', 'jam', 'dosen', 'jumlah_peserta', 'file_name', 'file_path',
+        'catatan', 'sumber', 'revision', 'updated_at', 'archived_at', 'archived_by',
+        'archive_reason', 'merged_into', 'legacy_sesi', 'legacy_reason', 'legacy_at', 'legacy_by',
     ];
 
     public function findByDuplikatKey($bagian, $blok, $namaKegiatan, $tanggal): ?array

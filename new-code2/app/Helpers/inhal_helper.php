@@ -41,3 +41,36 @@ if (!function_exists('audit_log_add')) {
         ]);
     }
 }
+
+if (!function_exists('nama_key')) {
+    function nama_key($value): string
+    {
+        $v = strtolower(trim((string) $value));
+
+        return preg_replace('/\s+/', ' ', $v) ?? '';
+    }
+}
+
+if (!function_exists('kegiatan_key')) {
+    function kegiatan_key($bagian, $blok, $nama): string
+    {
+        return nama_key($bagian) . '|' . nama_key($blok) . '|' . nama_key($nama);
+    }
+}
+
+if (!function_exists('split_dosen')) {
+    function split_dosen($value): array
+    {
+        $parts = preg_split('/[,;&]+/', (string) $value) ?: [];
+        $out   = [];
+        foreach ($parts as $part) {
+            $name = trim(preg_replace('/\s+/', ' ', $part) ?? '');
+            if ($name === '') {
+                continue;
+            }
+            $out[nama_key($name)] = $name;
+        }
+
+        return array_values($out);
+    }
+}

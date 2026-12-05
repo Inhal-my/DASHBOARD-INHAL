@@ -12,7 +12,7 @@ class BeritaAcaraPesertaModel extends Model
     protected $returnType       = 'array';
     protected $useSoftDeletes   = false;
     protected $allowedFields    = [
-        'timestamp','ba_id','npm','nama_lengkap','blok','bagian','status_pengajuan',
+        'timestamp', 'ba_id', 'id_pengajuan', 'npm', 'nama_lengkap', 'blok', 'bagian', 'status_pengajuan', 'hadir',
     ];
 
     public function forBa(string $baId): array
