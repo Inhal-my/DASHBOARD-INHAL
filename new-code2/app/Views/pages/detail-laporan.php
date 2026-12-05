@@ -91,6 +91,30 @@ $userEmail = $userEmail ?? '';
         .fade-enter-from,.fade-leave-to{opacity:0}
         .loading-block{height:4rem;border-radius:.8rem;background:linear-gradient(90deg,#f1f5f9,#eef2ff,#f1f5f9);background-size:200% 100%;animation:shimmer 1.2s infinite;margin-bottom:.7rem}
         @keyframes shimmer{to{background-position:-200% 0}}
+        .modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(2px);z-index:100;display:flex;align-items:flex-start;justify-content:center;padding:2rem 1rem;overflow-y:auto}
+        .modal{background:#fff;border-radius:1.25rem;width:100%;max-width:52rem;box-shadow:0 30px 80px rgba(15,23,42,.25);margin:auto;overflow:hidden}
+        .modal-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:1.1rem 1.3rem;border-bottom:1px solid #f1f5f9}
+        .modal-title{font-weight:800;font-size:1rem;display:flex;align-items:center;gap:.55rem}
+        .modal-title i{color:#6366f1}
+        .modal-close{border:0;background:#f1f5f9;color:#64748b;width:2rem;height:2rem;border-radius:.6rem;cursor:pointer;display:flex;align-items:center;justify-content:center}
+        .modal-close:hover{background:#e2e8f0;color:#0f172a}
+        .modal-body{padding:1.2rem 1.3rem}
+        .modal-foot{padding:.9rem 1.3rem;border-top:1px solid #f1f5f9;display:flex;justify-content:flex-end;gap:.6rem}
+        .pb-tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.9rem}
+        .pb-tab{border:1px solid #e2e8f0;background:#fff;color:#475569;font-size:.74rem;font-weight:700;padding:.4rem .75rem;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:.35rem}
+        .pb-tab.is-active{background:#4f46e5;border-color:#4f46e5;color:#fff}
+        .pb-list{display:flex;flex-direction:column;gap:.6rem;max-height:55vh;overflow-y:auto}
+        .pb-item{border:1px solid #e2e8f0;border-radius:.85rem;padding:.75rem .9rem;background:#fff}
+        .pb-item-head{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+        .pb-meta{font-size:.72rem;color:#94a3b8;margin-top:.2rem}
+        .pb-msg{font-size:.85rem;font-weight:600;color:#0f172a;margin-top:.35rem}
+        .pb-saran{font-size:.76rem;color:#64748b;margin-top:.2rem}
+        .pb-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.55rem}
+        .sesi-table{width:100%;border-collapse:collapse;font-size:.8rem}
+        .sesi-table th,.sesi-table td{border-bottom:1px solid #f1f5f9;padding:.4rem .5rem;text-align:center}
+        .sesi-table th:first-child,.sesi-table td:first-child{text-align:left}
+        .sesi-jadwal{display:flex;align-items:center;gap:.5rem;padding:.45rem .1rem;border-bottom:1px dashed #f1f5f9;font-size:.82rem;cursor:pointer}
+        .sesi-jadwal input{width:1rem;height:1rem;accent-color:#4f46e5;flex:none}
         @media(max-width:640px){.filter-grid .wide{grid-column:span 1}.filter-grid{grid-template-columns:1fr 1fr}}
     </style>
 
@@ -107,6 +131,10 @@ $userEmail = $userEmail ?? '';
                     <p>Matriks kelengkapan berita acara &amp; rekap biaya per bagian dan dosen</p>
                 </div>
                 <div class="page-head-actions">
+                    <button class="btn btn-soft" @click="openPerbaikan()">
+                        <i class="bi bi-wrench-adjustable"></i> Menu Perbaikan
+                        <span v-if="perbaikan.length" class="badge" style="background:#fef3c7;color:#b45309">{{ perbaikan.length }}</span>
+                    </button>
                     <button class="btn btn-soft" @click="refresh()" :disabled="loading">
                         <span v-if="loading" class="spinner spinner-sm"></span>
                         <i v-else class="bi bi-arrow-clockwise"></i> Muat Ulang
@@ -415,6 +443,131 @@ $userEmail = $userEmail ?? '';
         </template>
 
     <transition name="fade">
+        <div v-if="showPerbaikan" class="modal-mask" @click.self="showPerbaikan = false">
+            <div class="modal">
+                <div class="modal-head">
+                    <span class="modal-title"><i class="bi bi-wrench-adjustable"></i> Menu Perbaikan ({{ perbaikan.length }})</span>
+                    <button class="modal-close" @click="showPerbaikan = false"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="modal-body">
+                    <div class="pb-tabs">
+                        <button class="pb-tab" :class="{'is-active': perbaikanTab===''}" @click="perbaikanTab=''">Semua <span>{{ perbaikan.length }}</span></button>
+                        <button v-for="t in perbaikanTabOptions" :key="t.type" class="pb-tab" :class="{'is-active': perbaikanTab===t.type}" @click="perbaikanTab=t.type">
+                            {{ t.label }} <span>{{ t.count }}</span>
+                        </button>
+                    </div>
+                    <input class="input" style="margin-bottom:.8rem" v-model="perbaikanQ" placeholder="Cari kegiatan, bagian, atau blok...">
+                    <div v-if="perbaikanList.length" class="pb-list">
+                        <div v-for="(item, i) in perbaikanList" :key="item.type + '-' + (item.baId || item.kegiatanKey) + '-' + i" class="pb-item">
+                            <div class="pb-item-head">
+                                <span class="badge" :class="perbaikanBadgeClass(item.type)">{{ perbaikanTypeLabel(item.type) }}</span>
+                                <span style="font-weight:700;font-size:.86rem">{{ item.namaKegiatan || '-' }}</span>
+                                <span class="mono-chip" v-if="item.baId">{{ item.baId }}</span>
+                            </div>
+                            <div class="pb-meta">{{ item.bagian || '-' }}{{ item.blok ? ' · Blok ' + item.blok : '' }}</div>
+                            <div class="pb-msg">{{ item.pesan }}</div>
+                            <div class="pb-saran"><i class="bi bi-lightbulb"></i> {{ item.saran }}</div>
+                            <div class="pb-actions">
+                                <button v-if="perbaikanHasSesi(item)" class="btn btn-primary btn-sm" @click="openSesi(item)" :disabled="perbaikanBusy">
+                                    <i class="bi bi-people"></i> Atur Peserta Sesi
+                                </button>
+                                <button v-if="item.baId" class="btn btn-soft btn-sm" @click="buatJadwal(item)" :disabled="perbaikanBusy">
+                                    <i class="bi bi-calendar-plus"></i> Buat Jadwal
+                                </button>
+                                <a v-if="!item.baId" href="/bagian" class="btn btn-soft btn-sm" style="text-decoration:none">
+                                    <i class="bi bi-box-arrow-up-right"></i> Panel Bagian
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                    <div v-else class="empty" style="padding:1.5rem">
+                        <i class="bi bi-check2-circle"></i>
+                        <p>Tidak ada temuan untuk filter ini.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </transition>
+
+    <transition name="fade">
+        <div v-if="showSesi" class="modal-mask" @click.self="showSesi = false">
+            <div class="modal">
+                <div class="modal-head">
+                    <span class="modal-title"><i class="bi bi-people"></i> Atur Peserta Sesi</span>
+                    <button class="modal-close" @click="showSesi = false"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="modal-body">
+                    <div style="font-weight:800;font-size:.92rem">{{ sesiTarget ? sesiTarget.namaKegiatan : '-' }}</div>
+                    <div class="pb-meta" style="margin-bottom:.9rem">
+                        {{ sesiTarget ? (sesiTarget.bagian || '') : '' }}{{ sesiTarget && sesiTarget.blok ? ' · Blok ' + sesiTarget.blok : '' }}
+                        <span v-if="sesiTarget && sesiTarget.baId" class="mono-chip"> · {{ sesiTarget.baId }}</span>
+                    </div>
+
+                    <div class="label">Sesi jadwal</div>
+                    <div style="border:1px solid #e2e8f0;border-radius:.9rem;padding:.35rem .9rem;max-height:12rem;overflow-y:auto;margin-bottom:1rem">
+                        <label v-for="j in jadwalOptions" :key="j.jadwalId" class="sesi-jadwal">
+                            <input type="checkbox" :checked="sesiDraft.jadwalIds.indexOf(j.jadwalId) !== -1" @change="toggleSesiJadwal(j)">
+                            <span style="flex:1;min-width:0">
+                                <span style="font-weight:700">{{ fmtTanggalWaktu(j.tanggal) }}{{ j.jam ? ' · ' + j.jam : '' }}</span>
+                                <span style="display:block;font-size:.72rem;color:#94a3b8">{{ j.namaKegiatan }}{{ j.blok ? ' · Blok ' + j.blok : '' }}</span>
+                            </span>
+                            <span class="chip">{{ (j.peserta || []).length }} peserta</span>
+                        </label>
+                        <div v-if="!jadwalOptions.length" class="empty" style="padding:.8rem"><p>Belum ada jadwal.</p></div>
+                    </div>
+
+                    <template v-if="sesiJadwalSelected.length && sesiRoster.length">
+                        <div class="label">Kehadiran peserta BA</div>
+                        <div style="overflow-x:auto;margin-bottom:1rem">
+                            <table class="sesi-table">
+                                <thead>
+                                    <tr>
+                                        <th>Peserta</th>
+                                        <th v-for="j in sesiJadwalSelected" :key="'h-' + j.jadwalId">{{ fmtTanggalWaktu(j.tanggal) }}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="p in sesiRoster" :key="p.npm">
+                                        <td>
+                                            <span style="font-weight:700">{{ p.namaLengkap }}</span>
+                                            <span class="mono-chip" style="display:block">{{ p.npm }}</span>
+                                        </td>
+                                        <td v-for="j in sesiJadwalSelected" :key="'c-' + j.jadwalId + '-' + p.npm">
+                                            <input type="checkbox" style="width:1rem;height:1rem;accent-color:#059669"
+                                                :checked="sesiHadirValue(p.npm, j.jadwalId)" @change="toggleSesiHadir(p.npm, j.jadwalId)">
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+
+                    <template v-if="sesiCandidates.length">
+                        <div class="label">Tambah peserta dari jadwal (belum ada di BA)</div>
+                        <div style="border:1px solid #e2e8f0;border-radius:.9rem;padding:.35rem .9rem;max-height:10rem;overflow-y:auto">
+                            <label v-for="p in sesiCandidates" :key="'cand-' + p.npm" class="sesi-jadwal">
+                                <input type="checkbox" :checked="!!sesiDraft.candidates[p.npm]" @change="toggleCandidate(p.npm)">
+                                <span style="flex:1;min-width:0">
+                                    <span style="font-weight:700">{{ p.namaLengkap }}</span>
+                                    <span class="mono-chip"> · {{ p.npm }}</span>
+                                    <span v-if="p.blok" style="font-size:.72rem;color:#94a3b8"> · Blok {{ p.blok }}</span>
+                                </span>
+                            </label>
+                        </div>
+                    </template>
+                </div>
+                <div class="modal-foot">
+                    <button class="btn btn-soft" @click="showSesi = false">Batal</button>
+                    <button class="btn btn-primary" @click="saveSesi()" :disabled="sesiBusy">
+                        <span v-if="sesiBusy" class="spinner spinner-sm"></span>
+                        <i v-else class="bi bi-check-lg"></i> Simpan
+                    </button>
+                </div>
+            </div>
+        </div>
+    </transition>
+
+    <transition name="fade">
         <div v-if="toast.show" class="toast" :class="toastClass">
             <i :class="toast.icon"></i>{{ toast.message }}
         </div>
@@ -553,6 +706,17 @@ $userEmail = $userEmail ?? '';
                 activeMatrixCell: null,
                 activeDosenCell: null,
                 exporting: false,
+                perbaikan: [],
+                jadwalOptions: [],
+                baSesi: {},
+                showPerbaikan: false,
+                perbaikanBusy: false,
+                perbaikanTab: '',
+                perbaikanQ: '',
+                showSesi: false,
+                sesiBusy: false,
+                sesiTarget: null,
+                sesiDraft: { jadwalIds: [], hadir: {}, candidates: {} },
                 toast: { show: false, type: 'success', message: '', icon: 'bi-check-circle-fill' },
                 toastTimer: null
             };
@@ -560,6 +724,43 @@ $userEmail = $userEmail ?? '';
         computed: {
             toastClass() {
                 return { success: 'toast-success', error: 'toast-error', info: 'toast-info' }[this.toast.type] || 'toast-info';
+            },
+            perbaikanTabOptions() {
+                const order = ['tanpaBa', 'draft', 'sesi', 'pesertaSesi', 'baPenKosong', 'pesertaKurang', 'tanpaAcc'];
+                const counts = {};
+                this.perbaikan.forEach(p => { counts[p.type] = (counts[p.type] || 0) + 1; });
+                return order.filter(t => counts[t]).map(t => ({ type: t, label: this.perbaikanTypeLabel(t), count: counts[t] }));
+            },
+            perbaikanList() {
+                const q = this.normSearch(this.perbaikanQ);
+                return this.perbaikan.filter(p => {
+                    if (this.perbaikanTab && p.type !== this.perbaikanTab) return false;
+                    if (!q) return true;
+                    const hay = [p.namaKegiatan, p.bagian, p.blok, p.baId, p.pesan].join(' ');
+                    return this.normSearch(hay).indexOf(q) !== -1;
+                });
+            },
+            sesiBa() {
+                if (!this.sesiTarget || !this.sesiTarget.baId) return null;
+                return this.beritaAcara.find(b => b.baId === this.sesiTarget.baId) || null;
+            },
+            sesiRoster() {
+                return this.sesiBa ? (this.sesiBa.peserta || []) : [];
+            },
+            sesiJadwalSelected() {
+                return this.jadwalOptions.filter(j => this.sesiDraft.jadwalIds.indexOf(j.jadwalId) !== -1);
+            },
+            sesiCandidates() {
+                const roster = {};
+                this.sesiRoster.forEach(p => { roster[p.npm] = 1; });
+                const map = {};
+                this.sesiJadwalSelected.forEach(j => {
+                    (j.peserta || []).forEach(p => {
+                        if (!p.npm || roster[p.npm] || map[p.npm]) return;
+                        map[p.npm] = p;
+                    });
+                });
+                return Object.values(map);
             },
             jenisOptions() {
                 const set = {};
@@ -1023,6 +1224,9 @@ $userEmail = $userEmail ?? '';
                 this.kategori = b.kategori || [];
                 this.masterBiaya = b.masterBiaya || [];
                 this.bagian = b.bagian || { categories: b.kategori || ['Ujian', 'SGD', 'KKD'], labs: [] };
+                this.perbaikan = b.perbaikan || [];
+                this.jadwalOptions = b.jadwal || [];
+                this.baSesi = b.baSesi || {};
                 this.expanded = {};
                 this.activeDosenCell = null;
                 this.activeMatrixCell = null;
@@ -1057,9 +1261,130 @@ $userEmail = $userEmail ?? '';
                     this.loading = false;
                 }
             },
+            openPerbaikan() {
+                this.perbaikanTab = '';
+                this.perbaikanQ = '';
+                this.showPerbaikan = true;
+            },
+            perbaikanTypeLabel(type) {
+                return {
+                    tanpaBa: 'Kegiatan tanpa BA',
+                    draft: 'BA tanpa file',
+                    sesi: 'Sesi belum tertaut',
+                    pesertaSesi: 'Peserta sesi',
+                    baPenKosong: 'BA tanpa peserta',
+                    pesertaKurang: 'Peserta kurang',
+                    tanpaAcc: 'Kegiatan tanpa ACC'
+                }[type] || type;
+            },
+            perbaikanBadgeClass(type) {
+                return {
+                    tanpaBa: 'b-bba',
+                    draft: 'b-bba',
+                    sesi: 'b-ba',
+                    pesertaSesi: 'b-ba',
+                    baPenKosong: 'st-ditolak',
+                    pesertaKurang: 'b-bba',
+                    tanpaAcc: 'st-menunggu'
+                }[type] || 'b-ba';
+            },
+            perbaikanHasSesi(item) {
+                return !!item.baId && ['draft', 'sesi', 'pesertaSesi', 'baPenKosong', 'pesertaKurang'].indexOf(item.type) !== -1;
+            },
+            openSesi(item) {
+                const ba = item.baId ? this.beritaAcara.find(b => b.baId === item.baId) : null;
+                this.sesiTarget = ba || { baId: item.baId, namaKegiatan: item.namaKegiatan, bagian: item.bagian, blok: item.blok };
+                const ids = ba ? (ba.jadwalIds || []) : ((item.meta && item.meta.jadwalIds) || []);
+                this.sesiDraft = { jadwalIds: [...ids], hadir: {}, candidates: {} };
+                this.showSesi = true;
+            },
+            toggleSesiJadwal(j) {
+                const i = this.sesiDraft.jadwalIds.indexOf(j.jadwalId);
+                if (i >= 0) this.sesiDraft.jadwalIds.splice(i, 1);
+                else this.sesiDraft.jadwalIds.push(j.jadwalId);
+            },
+            sesiHadirValue(npm, jadwalId) {
+                const key = npm + '::' + jadwalId;
+                if (this.sesiDraft.hadir[key] !== undefined) return this.sesiDraft.hadir[key];
+                if (!this.sesiBa) return true;
+                const p = (this.sesiBa.peserta || []).find(x => x.npm === npm);
+                if (!p || !p.sesi || p.sesi[jadwalId] === undefined) return true;
+                return Number(p.sesi[jadwalId]) !== 0;
+            },
+            toggleSesiHadir(npm, jadwalId) {
+                const key = npm + '::' + jadwalId;
+                this.sesiDraft.hadir[key] = !this.sesiHadirValue(npm, jadwalId);
+            },
+            toggleCandidate(npm) {
+                this.sesiDraft.candidates[npm] = !this.sesiDraft.candidates[npm];
+            },
+            async saveSesi() {
+                if (this.sesiBusy) return;
+                const baId = this.sesiTarget && this.sesiTarget.baId;
+                if (!baId) { this.showToast('BA belum tersedia. Buat jadwal dari BA terlebih dahulu.', 'error'); return; }
+                this.sesiBusy = true;
+                try {
+                    const ba = this.sesiBa;
+                    const existing = ba ? (ba.jadwalIds || []) : [];
+                    const ids = [...this.sesiDraft.jadwalIds];
+                    const changed = JSON.stringify([...existing].sort()) !== JSON.stringify([...ids].sort());
+                    if (changed) {
+                        await apiFetch('POST', 'laporan/perbaikan/apply', { action: 'link-sesi', baId: baId, jadwalIds: ids });
+                    }
+
+                    const picked = this.sesiCandidates.filter(p => this.sesiDraft.candidates[p.npm]);
+                    if (picked.length) {
+                        await apiFetch('POST', 'laporan/perbaikan/apply', {
+                            action: 'add-peserta',
+                            baId: baId,
+                            peserta: picked.map(p => ({
+                                idPengajuan: p.idPengajuan,
+                                npm: p.npm,
+                                namaLengkap: p.namaLengkap,
+                                blok: p.blok,
+                                statusPengajuan: p.statusPengajuan,
+                                hadir: 1
+                            }))
+                        });
+                    }
+
+                    if (ids.length) {
+                        const roster = [...this.sesiRoster];
+                        picked.forEach(p => {
+                            if (!roster.some(x => x.npm === p.npm)) roster.push({ npm: p.npm, namaLengkap: p.namaLengkap });
+                        });
+                        const sessions = ids.map(jid => ({
+                            jadwalId: jid,
+                            peserta: roster.map(p => ({ npm: p.npm, hadir: this.sesiHadirValue(p.npm, jid) ? 1 : 0 }))
+                        }));
+                        await apiFetch('PUT', 'laporan/ba/' + encodeURIComponent(baId) + '/peserta-sesi', { sessions: sessions });
+                    }
+
+                    this.showSesi = false;
+                    this.showToast('Sesi dan kehadiran tersimpan.');
+                    await this.refresh();
+                } catch (e) {
+                    this.showToast('Gagal menyimpan sesi: ' + ((e && e.message) ? e.message : e), 'error');
+                } finally {
+                    this.sesiBusy = false;
+                }
+            },
+            async buatJadwal(item) {
+                if (this.perbaikanBusy) return;
+                if (!item.baId) { this.showToast('BA belum tersedia untuk kegiatan ini.', 'error'); return; }
+                this.perbaikanBusy = true;
+                try {
+                    await apiFetch('POST', 'laporan/perbaikan/buat-jadwal', { baId: item.baId });
+                    this.showToast('Jadwal dibuat dan sesi tertaut.');
+                    await this.refresh();
+                } catch (e) {
+                    this.showToast('Gagal membuat jadwal: ' + ((e && e.message) ? e.message : e), 'error');
+                } finally {
+                    this.perbaikanBusy = false;
+                }
+            },
             async doLogin() {
-                if (!this.loginPwd) { this.loginError = 'Masukkan password admin.'; return; }
-                this.loginError = '';
+                if (!this.loginPwd) { this.loginError = 'Masukkan password admin.'; return; }                this.loginError = '';
                 this.loading = true;
                 try {
                     const fd = new URLSearchParams();
