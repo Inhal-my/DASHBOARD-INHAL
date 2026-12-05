@@ -3,7 +3,6 @@
 namespace App\Controllers\Api;
 
 use App\Libraries\AuthService;
-use App\Libraries\UploadService;
 use App\Models\BeritaAcaraModel;
 use App\Models\BeritaAcaraPesertaModel;
 use App\Models\MasterKegiatanModel;
@@ -17,14 +16,17 @@ class BagianApi extends BaseApi
         $bagian = $this->sessionBagian();
         $scope = $this->scope($bagian);
         $config = $this->baConfig();
+        $bagianLabel = $scope['subBagian'] !== '' ? $scope['subBagian'] : $scope['kategori'];
 
         return $this->respondOk([
-            'nama'       => $bagian['nama'],
-            'kategori'   => $scope['kategori'],
-            'subBagian'  => $scope['subBagian'],
-            'config'     => $config,
-            'rows'       => $this->scopeRows($scope),
-            'ba'         => $this->baPayload($scope),
+            'nama'         => $bagian['nama'],
+            'kategori'     => $scope['kategori'],
+            'subBagian'    => $scope['subBagian'],
+            'config'       => $config,
+            'rows'         => $this->scopeRows($scope),
+            'ba'           => $this->baPayload($scope),
+            'jadwal'       => (new \App\Libraries\JadwalService())->list(['bagian' => $bagianLabel]),
+            'dosenOptions' => $this->dosenOptions($bagianLabel),
         ]);
     }
 
@@ -130,6 +132,7 @@ class BagianApi extends BaseApi
                 'namaLengkap'     => $match['namaLengkap'],
                 'blok'            => $match['blok'],
                 'statusPengajuan' => $status,
+                'hadir'           => ! empty($p['hadir']) ? 1 : 0,
             ];
         }
 
@@ -146,62 +149,22 @@ class BagianApi extends BaseApi
             ->where('nama_kegiatan', $namaKegiatan)
             ->where('tanggal_pelaksanaan', $tanggal)
             ->first();
-        if ($dup) {
-            $msg = 'Upload dibatalkan: sudah ada berita acara untuk "' . $dup['nama_kegiatan']
-                . '" (Bagian ' . $dup['bagian'] . ', Blok ' . $dup['blok'] . ') pada '
-                . $this->dateOnly($dup['tanggal_pelaksanaan'])
-                . '. Jika ini revisi, hubungi admin untuk menghapus BA lama.';
-            return $this->respondErr($msg, 409);
+
+        $override = in_array(strtolower(trim((string) $req->getPost('override'))), ['1', 'true', 'on', 'yes'], true);
+        $alasan   = trim((string) $req->getPost('alasan'));
+        if ($dup && ! $override) {
+            return $this->respondErr('Upload dibatalkan: sudah ada berita acara untuk kegiatan ini pada tanggal tersebut (' . $dup['ba_id'] . '). Kirim override + alasan bila memang BA terpisah.', 409);
         }
 
-        $baId = inhal_id('BA');
-        $now = date('Y-m-d H:i:s');
-        $saved = ['file_name' => null, 'file_path' => null];
-        $file = $req->getFile('file');
-        if ($file && $file->isValid()) {
-            $up = new UploadService();
-            $res = $up->store('ba', $baId, $file);
-            if (!$res['ok']) {
-                return $this->respondErr($res['message']);
-            }
-            $saved = ['file_name' => $res['file_name'], 'file_path' => $res['path']];
+        $input             = $req->getPost();
+        $input['override'] = $override;
+        $input['alasan']   = $alasan;
+        $result            = (new \App\Libraries\BagianBaService())->storeValidated($bagian, $scope, $input, $validPeserta, $req->getFile('file'));
+        if (empty($result['ok'])) {
+            return $this->respondErr((string) ($result['message'] ?? 'Gagal menyimpan berita acara.'), (int) ($result['code'] ?? 500));
         }
 
-        $db = db_connect();
-        $db->transStart();
-        $baModel->insert([
-            'timestamp'            => $now,
-            'ba_id'                => $baId,
-            'bagian'               => $bagianLabel,
-            'blok'                 => $blok,
-            'nama_kegiatan'        => $namaKegiatan,
-            'tanggal_pelaksanaan'  => $tanggal,
-            'jumlah_peserta'       => count($validPeserta),
-            'file_name'            => $saved['file_name'],
-            'file_path'            => $saved['file_path'],
-            'catatan'              => trim((string) $req->getPost('catatan')),
-            'sumber'               => 'Bagian',
-        ]);
-        $bp = new BeritaAcaraPesertaModel();
-        foreach ($validPeserta as $vp) {
-            $bp->insert([
-                'timestamp'        => $now,
-                'ba_id'            => $baId,
-                'npm'              => $vp['npm'],
-                'nama_lengkap'     => $vp['namaLengkap'],
-                'blok'             => $vp['blok'],
-                'bagian'           => $bagianLabel,
-                'status_pengajuan' => $vp['statusPengajuan'],
-            ]);
-        }
-        $db->transComplete();
-        if (!$db->transStatus()) {
-            return $this->respondErr('Gagal menyimpan berita acara.', 500);
-        }
-
-        audit_log_add($this->actorEmail($bagian), 'BA_BAGIAN_UPLOAD', $baId, $namaKegiatan . ' | ' . $tanggal);
-
-        return $this->respondOk(['baId' => $baId, 'message' => 'Berita acara berhasil diunggah.']);
+        return $this->respondOk($result['data']);
     }
 
     public function updateStatus(string $id)
@@ -411,8 +374,25 @@ class BagianApi extends BaseApi
             }
         }
 
+        $baIds   = array_column($matched, 'ba_id');
+        $sesiMap = [];
+        $dosenMap = [];
+        foreach ($db->table('berita_acara_sesi')->whereIn('ba_id', $baIds ?: [''])->orderBy('urutan', 'ASC')->get()->getResultArray() as $s) {
+            $sesiMap[$s['ba_id']][] = [
+                'jadwalId'      => $s['jadwal_id'],
+                'tanggal'       => $s['tanggal'],
+                'jam'           => $s['jam'],
+                'dosenSnapshot' => $s['dosen_snapshot'],
+                'pesertaCount'  => (int) $s['peserta_count'],
+                'sumber'        => $s['sumber'],
+            ];
+        }
+        foreach ($db->table('ba_dosen')->whereIn('ba_id', $baIds ?: [''])->orderBy('urutan', 'ASC')->get()->getResultArray() as $d) {
+            $dosenMap[$d['ba_id']][] = $d['nama'];
+        }
+
         $pesertaAll = $db->table('berita_acara_peserta')
-            ->whereIn('ba_id', array_column($matched, 'ba_id') ?: [''])
+            ->whereIn('ba_id', $baIds ?: [''])
             ->orderBy('npm', 'ASC')
             ->get()->getResultArray();
         $pesertaMap = [];
@@ -422,6 +402,7 @@ class BagianApi extends BaseApi
                 'namaLengkap'     => $p['nama_lengkap'],
                 'blok'            => $p['blok'],
                 'statusPengajuan' => $p['status_pengajuan'],
+                'hadir'           => (int) ($p['hadir'] ?? 0),
             ];
         }
 
@@ -439,11 +420,33 @@ class BagianApi extends BaseApi
                 'catatan'            => $r['catatan'],
                 'sumber'             => $r['sumber'],
                 'timestamp'          => $r['timestamp'],
+                'jadwalIds'          => array_column($sesiMap[$r['ba_id']] ?? [], 'jadwalId'),
+                'sesi'               => $sesiMap[$r['ba_id']] ?? [],
+                'dosenList'          => $dosenMap[$r['ba_id']] ?? split_dosen($r['dosen'] ?? ''),
                 'peserta'            => $pesertaMap[$r['ba_id']] ?? [],
             ];
         }
 
         return $out;
+    }
+
+    private function dosenOptions(string $bagian): array
+    {
+        $db = db_connect();
+        $names = [];
+        foreach ($db->table('berita_acara')->select('dosen')->where('bagian', $bagian)->get()->getResultArray() as $r) {
+            foreach (split_dosen($r['dosen'] ?? '') as $n) {
+                $names[nama_key($n)] = $n;
+            }
+        }
+        foreach ($db->table('jadwal_pelaksanaan')->select('dosen')->where('bagian', $bagian)->where('active', 1)->get()->getResultArray() as $r) {
+            foreach (split_dosen($r['dosen'] ?? '') as $n) {
+                $names[nama_key($n)] = $n;
+            }
+        }
+        sort($names);
+
+        return array_values($names);
     }
 
     private function actorEmail(array $bagian): string
