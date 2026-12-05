@@ -49,7 +49,7 @@ class LaporanApi extends BaseApi
         $blok = $this->uniqueBlok($pengajuan, $beritaAcara);
         $masterBiaya = (new MasterBiayaModel())->orderBy('biaya', 'ASC')->findAll();
 
-        return $this->respondOk([
+        $data = [
             'summary'      => $this->computeSummary($rows),
             'rows'         => $rows,
             'beritaAcara'  => $beritaAcara,
@@ -61,7 +61,9 @@ class LaporanApi extends BaseApi
                 'labs'       => $labs,
             ],
             'masterBiaya'  => array_map(static fn ($m) => ['kegiatan' => $m['kegiatan'], 'biaya' => (float) $m['biaya']], $masterBiaya),
-        ]);
+        ];
+
+        return $this->respondOk(array_merge($data, (new \App\Libraries\LaporanService())->extras()));
     }
 
     private function loadDetailMap(array $pengajuan): array
@@ -118,11 +120,36 @@ class LaporanApi extends BaseApi
     private function aggregateBeritaAcara(): array
     {
         $baModel = new BeritaAcaraModel();
-        $baRows = $baModel->orderBy('timestamp', 'DESC')->findAll();
+        $baRows  = $baModel->orderBy('timestamp', 'DESC')->findAll();
+        $baIds   = array_column($baRows, 'ba_id');
+        $db      = db_connect();
+
+        $sesiMap   = [];
+        $dosenMap  = [];
+        $attendMap = [];
+        if ($baIds !== []) {
+            foreach ($db->table('berita_acara_sesi')->whereIn('ba_id', $baIds)->orderBy('urutan', 'ASC')->get()->getResultArray() as $s) {
+                $sesiMap[$s['ba_id']][] = [
+                    'jadwalId'      => $s['jadwal_id'],
+                    'tanggal'       => $s['tanggal'],
+                    'jam'           => $s['jam'],
+                    'dosenSnapshot' => $s['dosen_snapshot'],
+                    'pesertaCount'  => (int) $s['peserta_count'],
+                    'sumber'        => $s['sumber'],
+                ];
+            }
+            foreach ($db->table('ba_dosen')->whereIn('ba_id', $baIds)->orderBy('urutan', 'ASC')->get()->getResultArray() as $d) {
+                $dosenMap[$d['ba_id']][] = $d['nama'];
+            }
+            foreach ($db->table('ba_peserta_sesi')->whereIn('ba_id', $baIds)->get()->getResultArray() as $b) {
+                $attendMap[$b['ba_id']][$b['npm']][$b['jadwal_id']] = (int) $b['hadir'];
+            }
+        }
+
         $pesertaAll = [];
         if ($baRows !== []) {
             $pesertaAll = (new BeritaAcaraPesertaModel())
-                ->whereIn('ba_id', array_column($baRows, 'ba_id'))
+                ->whereIn('ba_id', $baIds)
                 ->orderBy('id', 'ASC')
                 ->findAll();
         }
@@ -141,13 +168,20 @@ class LaporanApi extends BaseApi
                 'catatan'            => $r['catatan'],
                 'sumber'             => $r['sumber'] !== '' ? $r['sumber'] : 'Bagian',
                 'timestamp'          => $r['timestamp'],
-                'peserta'            => $this->pesertaRows($pesertaAll, $r['ba_id']),
+                'jam'                => $r['jam'] ?? '',
+                'dosenList'          => $dosenMap[$r['ba_id']] ?? split_dosen($r['dosen'] ?? ''),
+                'jadwalIds'          => array_column($sesiMap[$r['ba_id']] ?? [], 'jadwalId'),
+                'sesi'               => $sesiMap[$r['ba_id']] ?? [],
+                'archived'           => !empty($r['archived_at']),
+                'revision'           => (int) ($r['revision'] ?? 1),
+                'legacySesi'         => (int) ($r['legacy_sesi'] ?? 0),
+                'peserta'            => $this->pesertaRows($pesertaAll, $r['ba_id'], $attendMap[$r['ba_id']] ?? []),
             ];
         }
         return $out;
     }
 
-    private function pesertaRows(array $pesertaAll, string $baId): array
+    private function pesertaRows(array $pesertaAll, string $baId, array $attend = []): array
     {
         $out = [];
         foreach ($pesertaAll as $p) {
@@ -156,6 +190,8 @@ class LaporanApi extends BaseApi
                     'npm'         => $p['npm'],
                     'namaLengkap' => $p['nama_lengkap'],
                     'blok'        => $p['blok'],
+                    'hadir'       => (int) ($p['hadir'] ?? 0),
+                    'sesi'        => $attend[$p['npm']] ?? [],
                 ];
             }
         }
