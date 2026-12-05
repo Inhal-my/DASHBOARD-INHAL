@@ -32,6 +32,13 @@ $routes->post('/api/pengajuan', 'Api\PengajuanApi::register');
 
 $routes->get('/api/dashboard/bootstrap', 'Api\DashboardApi::bootstrap', ['filter' => 'admin', 'as' => 'dashboard-bootstrap']);
 $routes->get('/api/laporan/bootstrap', 'Api\LaporanApi::bootstrap', ['filter' => 'admin', 'as' => 'laporan-bootstrap']);
+$routes->post('/api/laporan/ba/(:segment)/sesi', 'Api\LaporanSesiApi::setSesi/$1', ['filter' => 'admin', 'as' => 'laporan-ba-sesi']);
+$routes->put('/api/laporan/ba/(:segment)/dosen-sesi', 'Api\LaporanSesiApi::setDosen/$1', ['filter' => 'admin', 'as' => 'laporan-ba-dosen-sesi']);
+$routes->put('/api/laporan/ba/(:segment)/peserta-sesi', 'Api\LaporanSesiApi::setPeserta/$1', ['filter' => 'admin', 'as' => 'laporan-ba-peserta-sesi']);
+$routes->post('/api/laporan/ba/(:segment)/lengkapi', 'Api\LaporanSesiApi::lengkapi/$1', ['filter' => 'admin', 'as' => 'laporan-ba-lengkapi']);
+$routes->get('/api/laporan/perbaikan', 'Api\LaporanSesiApi::perbaikan', ['filter' => 'admin', 'as' => 'laporan-perbaikan']);
+$routes->post('/api/laporan/perbaikan/apply', 'Api\LaporanSesiApi::apply', ['filter' => 'admin', 'as' => 'laporan-perbaikan-apply']);
+$routes->post('/api/laporan/perbaikan/buat-jadwal', 'Api\LaporanSesiApi::buatJadwal', ['filter' => 'admin', 'as' => 'laporan-perbaikan-buat-jadwal']);
 $routes->get('/api/dashboard/stats', 'Api\DashboardApi::stats', ['filter' => 'admin', 'as' => 'dashboard-stats']);
 $routes->get('/api/pengajuan/(:segment)', 'Api\DashboardApi::pengajuanDetail/$1', ['filter' => 'admin', 'as' => 'pengajuan-detail']);
 $routes->put('/api/pengajuan/(:segment)/status', 'Api\DashboardApi::updateStatus/$1', ['filter' => 'admin', 'as' => 'pengajuan-status']);
